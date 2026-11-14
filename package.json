@@ -76,6 +76,14 @@
       "types": "./dist/core-test-kit.d.ts",
       "default": "./dist/core-test-kit.js"
     },
+    "./pane-tokens": {
+      "types": "./dist/pane-tokens.d.ts",
+      "default": "./dist/pane-tokens.js"
+    },
+    "./typing": {
+      "types": "./dist/typing.d.ts",
+      "default": "./dist/typing.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [

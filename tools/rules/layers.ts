@@ -14,6 +14,8 @@ export const Layer = {
   Core: 'core',
   CoreTestKit: 'core-test-kit',
   Errors: 'errors',
+  PaneTokens: 'pane-tokens',
+  Typing: 'typing',
   Entry: 'entry',
 } as const;
 
@@ -33,6 +35,8 @@ export const FOLDER_LAYERS: Readonly<Record<string, Layer>> = {
   drift: Layer.Drift,
   core: Layer.Core,
   'core/test-kit': Layer.CoreTestKit,
+  'pane-tokens': Layer.PaneTokens,
+  typing: Layer.Typing,
 };
 
 // Single files under src/ that are not entries.
@@ -52,7 +56,7 @@ export const EntryFile = {
 
 // Every top-level file under src/ that is an entry: one per package.json "exports" subpath (a test checks the two agree).
 // Only these get the entry layer's right to import every layer; any other top-level file is an unknown layer and fails the gate.
-export const ENTRY_FILES: readonly string[] = ['index.ts', 'read-only.ts', 'admin.ts', 'effect.ts', 'schema.ts', 'drift.ts', 'test-kit.ts', 'core.ts', 'core-test-kit.ts'];
+export const ENTRY_FILES: readonly string[] = ['index.ts', 'read-only.ts', 'admin.ts', 'effect.ts', 'schema.ts', 'drift.ts', 'test-kit.ts', 'core.ts', 'core-test-kit.ts', 'pane-tokens.ts', 'typing.ts'];
 
 export const PackageName = {
   Effect: 'effect',
@@ -74,6 +78,8 @@ export const ALLOWED_IMPORTS: Readonly<Record<Layer, readonly Layer[]>> = {
   // HERDR-ADR-0020: the herdr-core client stands alone; its test kit sees only it.
   [Layer.Core]: [Layer.Core],
   [Layer.CoreTestKit]: [Layer.CoreTestKit, Layer.Core],
+  [Layer.PaneTokens]: [Layer.PaneTokens],
+  [Layer.Typing]: [Layer.Typing, Layer.PaneTokens, Layer.Client, Layer.Errors, Layer.Generated],
   [Layer.Entry]: ALL_LAYERS,
 };
 
@@ -97,6 +103,8 @@ export const PACKAGE_ALLOWED: Readonly<Record<Layer, readonly string[]>> = {
   [Layer.Core]: [],
   [Layer.CoreTestKit]: [],
   [Layer.Errors]: [],
+  [Layer.PaneTokens]: [],
+  [Layer.Typing]: [],
   [Layer.Entry]: [],
 };
 
@@ -106,7 +114,7 @@ export const ENTRY_PACKAGE_ALLOWED: Readonly<Record<string, readonly string[]>> 
 };
 
 // Layers that may not use node builtins at all.
-export const NODE_FORBIDDEN_LAYERS: readonly Layer[] = [Layer.Generated, Layer.Model];
+export const NODE_FORBIDDEN_LAYERS: readonly Layer[] = [Layer.Generated, Layer.Model, Layer.PaneTokens, Layer.Typing];
 
 // Directories outside src/ that src/ code may never import (named in the violation reason).
 export const FORBIDDEN_TARGET_DIRS: readonly string[] = ['tools', 'test', 'examples', 'bin'];
@@ -155,6 +163,18 @@ export const FORBIDDEN_TEXT: readonly TextRule[] = [
     pattern: /\bimport\s*\{[^}]*(?<!type\s)\bMethod\b/,
     reason: 'plan 10.1 step 2: import the MethodX constant, not the Method object, in client, wire and effect',
     layers: METHOD_VALUE_LAYERS,
+  },
+  {
+    id: 'pane-tokens-no-consumer-names',
+    pattern: /tab-recap|compact|handoff|TAB_RECAP_/,
+    reason: 'pane-tokens and typing name no consumer, exchange or setting: the consumer passes its owner and its exchanges',
+    layers: [Layer.PaneTokens, Layer.Typing],
+  },
+  {
+    id: 'pane-tokens-pure',
+    pattern: /\bDate\b|\bMath\.random\b|\bperformance\b|\bsetTimeout\b|\bprocess\.|\bcrypto\b/,
+    reason: 'pane-tokens and typing read no clock, timer, random source or process state: time comes through LeaseClock',
+    layers: [Layer.PaneTokens, Layer.Typing],
   },
 ];
 

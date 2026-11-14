@@ -29,6 +29,8 @@ Do not trust memory of this API. Before writing code:
 | `@stateforge-labs/herdr-sdk/schema` | method table, param shapes | tooling that reflects on the API | |
 | `@stateforge-labs/herdr-sdk/core` | `CoreLink`, `CoreEvents`, `CoreRoster` (folds the feed into a table with added/changed/removed deltas), `CoreTerminals` (typed `terminal.list`, `terminal.get`, `terminal.read`), wire parsers, `hcCoreSocketPath()`, `HcTerminal`, `parseHcTerminal`, `HcEventType`, `Brand`, `brand`, `ok`, `err` | a client of the herdr-core (`hc`) socket: calls, the event feed with heartbeats, failures as `Unknown` values | the protocol-22 herdr socket |
 | `@stateforge-labs/herdr-sdk/core/test-kit` | `FakeHcCore`, `setupTest(t)`, `openWorld()` | a scripted fake herdr-core for tests | production use |
+| `@stateforge-labs/herdr-sdk/pane-tokens` | `owner()`, `defineExchange()`, `buildRegistry()`, `request()`, `take()`, `answer()`, `observe()`, `capabilityValue()`, `leaseBlocked()` | the pure pane-token grammar two plugins on one pane talk through; see `docs/api/pane-tokens.md` | any socket call |
+| `@stateforge-labs/herdr-sdk/typing` | `createTypingLease()`, `withTypingLease()`, `typedLine()`, `typeLine()`, `pluginPaneOpen()`, `clientPaneTokens()`, `clientPaneInput()` | the typing lease and typed lines over ports, bound to a `PluginClient`; see `docs/api/pane-tokens.md` | |
 
 Start with `connectReadOnly()`. A plugin that opens or closes its own panes uses `connectPlugin()`. Use `connectAdmin()` only for `*.close`, `server.*`, `agent.start`, `plugin.link/unlink/enable`: say why in a comment.
 

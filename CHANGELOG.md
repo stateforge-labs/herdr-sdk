@@ -5,6 +5,11 @@ versions follow semver, below 1.0.0 a minor may break.
 
 ## Unreleased
 
+### Added
+
+- `./pane-tokens`: the pure pane-token grammar, keyed by an `Owner`: checked names (`owner`, `tokenName`, `tokenValue`, `requestId`, `toolName`, `exchangeName`, `exchangeVersion`), exchanges (`defineExchange`, `answerToken`, `terminalStage`), the registry (`buildRegistry`, `ownerTable`, `wireNames`), the capability token (`capabilityToken`, `capabilityValue`, `parseCapability`), requesting and answering (`request`, `withdraw`, `observe`, `take`, `answer`) and the lease grammar (`leaseToken`, `leaseBlocked`, `LEASE_TTL_MS`, `LEASE_RETRY_MS`). Hand-written reference in `docs/api/pane-tokens.md`.
+- `./typing`: `createTypingLease` and `withTypingLease` over the `PaneTokenStore` and `LeaseClock` ports, `typedLine` and `typeLine` over `PaneInput`, `pluginPaneOpen`, and `clientPaneTokens` and `clientPaneInput`, which bind the ports to a `PluginClient`.
+
 ### Changed
 
 - Dependency gate: our own `@stateforge-labs` packages are exempt from the 14-day release age; their exact pins are still required. `tools/scripts/check-pins.ts` and `renovate.json` follow.

@@ -5,6 +5,6 @@
     "noEmit": true,
     "lib": ["es2023", "esnext.disposable"]
   },
-  "include": ["src", "bin", "examples", "test/herdr/wire", "test/herdr/client/connect", "test/support", "test/integration", "test/core"],
+  "include": ["src", "bin", "examples", "test/herdr/wire", "test/herdr/client/connect", "test/support", "test/integration", "test/core", "test/pane-tokens", "test/typing"],
   "exclude": ["node_modules", "test/tools/gen", "test/tools/scripts", "test/types"]
 }

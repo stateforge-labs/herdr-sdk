@@ -30,6 +30,9 @@ const FIXTURE_RULES = [
   { name: 'method-type-only', rules: [] },
   { name: 'literal-compare', rules: [RuleId.text] },
   { name: 'core-inline-string', rules: [RuleId.text] },
+  { name: 'pane-tokens-consumer-name', rules: [RuleId.text] },
+  { name: 'pane-tokens-impure', rules: [RuleId.text] },
+  { name: 'pane-tokens-imports-client', rules: [RuleId.layer] },
 ] as const;
 
 function rulesOf(name: string): readonly string[] {
@@ -68,6 +71,10 @@ describe('layerOf', () => {
     ['herdr/generated/names.ts', Layer.Generated],
     ['core/link.ts', Layer.Core],
     ['core/test-kit/fake-core.ts', Layer.CoreTestKit],
+    ['pane-tokens/codec.ts', Layer.PaneTokens],
+    ['typing/lease.ts', Layer.Typing],
+    ['pane-tokens.ts', Layer.Entry],
+    ['typing.ts', Layer.Entry],
     ['wire/conn.ts', undefined],
     ['effect.ts', Layer.Entry],
     ['index.ts', Layer.Entry],
