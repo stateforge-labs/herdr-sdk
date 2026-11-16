@@ -55,9 +55,18 @@ function layoutOf(specs: readonly FieldSpec[]): Result<Layout, Refusal> {
 const checkedRest = (field: RestField, text: string): Result<string, Refusal> =>
   field.maxChars !== null && text.length > field.maxChars ? refuse(RefusalWhy.TooLong, field.name) : ok(text);
 
+type FlagField = Extract<Field, { readonly kind: 'flag' }>;
+
+function flagPiece(field: FlagField, raised: string | boolean | null): Result<string | null, Refusal> {
+  if (raised === true) {
+    return ok(field.text);
+  }
+  return raised === false || raised === null ? ok(null) : refuse(RefusalWhy.BadGrammar, field.name);
+}
+
 function pieceOf(field: Field, value: RequestFields): Result<string | null, Refusal> {
   if (field.kind === FieldKind.Flag) {
-    return ok(value[field.name] === true ? field.text : null);
+    return flagPiece(field, value[field.name] ?? null);
   }
   const text = value[field.name] ?? null;
   if (text === null) {
@@ -74,7 +83,11 @@ export function serializeValue(specs: readonly FieldSpec[], value: RequestFields
   if (layout.kind === ResultKind.Err) {
     return layout;
   }
-  const segments: string[] = [value.id];
+  const id = requestId(value.id, layout.value.grammar);
+  if (id.kind === ResultKind.Err) {
+    return id;
+  }
+  const segments: string[] = [id.value];
   let absentSeen = false;
   for (const field of layout.value.fields) {
     const piece = pieceOf(field, value);

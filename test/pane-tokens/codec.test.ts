@@ -131,3 +131,17 @@ test('a generated set of values round-trips, and both accepted and refused value
   assert.ok(accepted >= 100, 'the generator produced too few accepted values');
   assert.ok(refused > 0, 'the generator never reached a refusal');
 });
+
+test('a request id is checked against the id grammar of the layout before it is written', () => {
+  const dotted = unwrap(requestId('r.7', 'legacy-length'));
+  assert.deepEqual(serialize([ID_SAFE, TOOL], { id: dotted, tool: 'alpha' }), { kind: 'err', error: { reason: 'bad-characters', subject: 'RequestId' } });
+  assert.equal(serialize([ID_LEGACY, TOOL], { id: dotted, tool: 'alpha' }).kind, 'ok');
+});
+
+test('a flag takes only true, false or absent; any other value is refused', () => {
+  const id = unwrap(requestId('r7', 'token-safe'));
+  assert.deepEqual(serialize([ID_SAFE, URGENT], { id, urgent: 'yes' }), { kind: 'err', error: { reason: 'bad-grammar', subject: 'urgent' } });
+  assert.equal(wireOf([ID_SAFE, URGENT], { id, urgent: false }), wireOf([ID_SAFE, URGENT], { id }));
+  assert.notEqual(wireOf([ID_SAFE, URGENT], { id, urgent: true }), wireOf([ID_SAFE, URGENT], { id }));
+});
+
