@@ -5,6 +5,8 @@ versions follow semver, below 1.0.0 a minor may break.
 
 ## Unreleased
 
+## 0.5.0 - 2026-11-16
+
 ### Added
 
 - `./pane-tokens`: the pure pane-token grammar, keyed by an `Owner`: checked names (`owner`, `tokenName`, `tokenValue`, `requestId`, `toolName`, `exchangeName`, `exchangeVersion`), exchanges (`defineExchange`, `answerToken`, `terminalStage`), the registry (`buildRegistry`, `ownerTable`, `wireNames`), the capability token (`capabilityToken`, `capabilityValue`, `parseCapability`), requesting and answering (`request`, `withdraw`, `observe`, `take`, `answer`) and the lease grammar (`leaseToken`, `leaseBlocked`, `LEASE_TTL_MS`, `LEASE_RETRY_MS`). Hand-written reference in `docs/api/pane-tokens.md`.
@@ -71,7 +73,8 @@ First release on the public npm registry.
 
 Private releases.
 
-[Unreleased]: https://github.com/stateforge-labs/herdr-sdk/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/stateforge-labs/herdr-sdk/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/stateforge-labs/herdr-sdk/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/stateforge-labs/herdr-sdk/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/stateforge-labs/herdr-sdk/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/stateforge-labs/herdr-sdk/compare/v0.2.0...v0.3.0
