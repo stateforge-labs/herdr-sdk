@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LEASE_RETRY_MS, LEASE_TTL_MS, leaseBlocked, leaseToken } from '../../src/pane-tokens.ts';
+import { LEASE_RETRY_MS, LEASE_TTL_MS, leaseBlocked, leaseToken, tokenName } from '../../src/pane-tokens.ts';
 import { OWNER_NAMES, ownerOf } from './support/exchanges.ts';
 
 test('the lease lives 60 seconds and a busy lease is tried again every second', () => {
@@ -36,3 +36,9 @@ for (const raw of OWNER_NAMES) {
     });
   });
 }
+
+test('the lease token of the longest owner is a checked token name', () => {
+  const longest = 'a'.repeat(16);
+  assert.equal(leaseToken(ownerOf(longest)), `typing-${longest}`);
+  assert.equal(tokenName(leaseToken(ownerOf(longest))).kind, 'ok');
+});

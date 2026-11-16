@@ -66,3 +66,15 @@ test('an exchange version is an integer from 1 to 99', () => {
   assert.equal(exchangeVersion(100).kind, 'err');
   assert.equal(exchangeVersion(1.5).kind, 'err');
 });
+
+test('an exchange version outside 1 to 99 or not an integer is refused as bad grammar', () => {
+  for (const n of [0, 100, 1.5, -1, Number.NaN]) {
+    assert.deepEqual(exchangeVersion(n), { kind: 'err', error: { reason: 'bad-grammar', subject: 'ExchangeVersion' } }, `version ${n}`);
+  }
+});
+
+test('a name of the right length with characters outside its shape is refused as bad characters, empty first and length second', () => {
+  assert.deepEqual(toolName('t.ol'), { kind: 'err', error: { reason: 'bad-characters', subject: 'ToolName' } });
+  assert.deepEqual(toolName(''), { kind: 'err', error: { reason: 'empty', subject: 'ToolName' } });
+  assert.deepEqual(tokenName('.'.repeat(33)), { kind: 'err', error: { reason: 'too-long', subject: 'TokenName' } });
+});

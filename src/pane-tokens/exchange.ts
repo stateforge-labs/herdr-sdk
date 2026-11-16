@@ -1,3 +1,4 @@
+import { must } from './result.ts';
 import type { Result } from './result.ts';
 import { LIMITS, tokenName, tokenValue } from './primitives.ts';
 import type { ExchangeName, ExchangeVersion, Owner, Refusal, TokenName, TokenValue, ToolName } from './primitives.ts';
@@ -69,7 +70,7 @@ export function answerValue(exchange: Exchange, id: string, stage: string): Resu
   return tokenValue(exchange.truncatesAnswer ? text.slice(0, LIMITS.valueMax) : text);
 }
 
-export const badIdValue = (rawId: string): TokenValue => answerText(rawId.slice(0, LIMITS.idMax), failureStage(BAD_ID_REASON)) as TokenValue;
+export const badIdValue = (rawId: string): TokenValue => must(tokenValue(answerText(rawId.slice(0, LIMITS.idMax), failureStage(BAD_ID_REASON))));
 
 export const splitAnswer = (raw: string): { readonly id: string; readonly stage: string } | null => {
   const cut = raw.indexOf(ANSWER_SEPARATOR);

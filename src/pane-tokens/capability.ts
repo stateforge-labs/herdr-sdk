@@ -1,6 +1,6 @@
-import { ok } from './result.ts';
+import { must, ok } from './result.ts';
 import type { Result } from './result.ts';
-import { RefusalWhy, refuse, tokenValue } from './primitives.ts';
+import { RefusalWhy, refuse, tokenName, tokenValue } from './primitives.ts';
 import type { ExchangeVersion, Owner, Refusal, TokenName, TokenValue } from './primitives.ts';
 import type { Exchange } from './exchange.ts';
 
@@ -26,7 +26,7 @@ type ExchangeEntry = { readonly name: string; readonly version: number };
 
 type Entry = { readonly kind: 'exchange'; readonly entry: ExchangeEntry } | { readonly kind: 'kinds'; readonly version: number };
 
-export const capabilityToken = (owner: Owner): TokenName => `${owner}${CAPABILITY_SUFFIX}` as TokenName;
+export const capabilityToken = (owner: Owner): TokenName => must(tokenName(`${owner}${CAPABILITY_SUFFIX}`));
 
 const entryOf = (item: string): Entry | null => {
   const kinds = KINDS_ITEM.exec(item);

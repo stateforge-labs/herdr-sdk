@@ -83,3 +83,9 @@ for (const raw of OWNER_NAMES) {
     });
   });
 }
+
+test('the capability token of the longest owner is a checked token name', () => {
+  const longest = 'a'.repeat(16);
+  assert.equal(capabilityToken(ownerOf(longest)), `${longest}-x`);
+  assert.equal(tokenName(capabilityToken(ownerOf(longest))).kind, 'ok');
+});

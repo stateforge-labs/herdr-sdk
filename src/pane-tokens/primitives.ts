@@ -46,6 +46,12 @@ const REQUEST_ID_SHAPE: Readonly<Record<IdGrammar, RegExp>> = {
 
 export const refuse = (reason: RefusalReason, subject: string): Result<never, Refusal> => err({ reason, subject });
 
+const shaped = <T extends string>(raw: string, shape: RegExp): raw is T => shape.test(raw);
+
+const fitsValue = (raw: string): raw is TokenValue => raw.length <= LIMITS.valueMax;
+
+const inVersionRange = (n: number): n is ExchangeVersion => Number.isInteger(n) && n >= 1 && n <= LIMITS.versionMax;
+
 export function checkedText<T extends string>(subject: string, raw: string, max: number, shape: RegExp): Result<T, Refusal> {
   if (raw.length === 0) {
     return refuse(RefusalWhy.Empty, subject);
@@ -53,10 +59,10 @@ export function checkedText<T extends string>(subject: string, raw: string, max:
   if (raw.length > max) {
     return refuse(RefusalWhy.TooLong, subject);
   }
-  if (!shape.test(raw)) {
+  if (!shaped<T>(raw, shape)) {
     return refuse(RefusalWhy.BadCharacters, subject);
   }
-  return ok(raw as T);
+  return ok(raw);
 }
 
 export const owner = (raw: string): Result<Owner, Refusal> => checkedText<Owner>('Owner', raw, LIMITS.exchangeMax, LOWER_NAME_SHAPE);
@@ -64,7 +70,7 @@ export const owner = (raw: string): Result<Owner, Refusal> => checkedText<Owner>
 export const tokenName = (raw: string): Result<TokenName, Refusal> => checkedText<TokenName>('TokenName', raw, LIMITS.nameMax, WORD_SHAPE);
 
 export const tokenValue = (raw: string): Result<TokenValue, Refusal> =>
-  raw.length > LIMITS.valueMax ? refuse(RefusalWhy.TooLong, 'TokenValue') : ok(raw as TokenValue);
+  fitsValue(raw) ? ok(raw) : refuse(RefusalWhy.TooLong, 'TokenValue');
 
 export const requestId = (raw: string, grammar: IdGrammar): Result<RequestId, Refusal> =>
   checkedText<RequestId>('RequestId', raw, LIMITS.idMax, REQUEST_ID_SHAPE[grammar]);
@@ -75,4 +81,4 @@ export const exchangeName = (raw: string): Result<ExchangeName, Refusal> =>
   checkedText<ExchangeName>('ExchangeName', raw, LIMITS.exchangeMax, LOWER_NAME_SHAPE);
 
 export const exchangeVersion = (n: number): Result<ExchangeVersion, Refusal> =>
-  Number.isInteger(n) && n >= 1 && n <= LIMITS.versionMax ? ok(n as ExchangeVersion) : refuse(RefusalWhy.BadGrammar, 'ExchangeVersion');
+  inVersionRange(n) ? ok(n) : refuse(RefusalWhy.BadGrammar, 'ExchangeVersion');
