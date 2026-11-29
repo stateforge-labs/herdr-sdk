@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { exchangeName, exchangeVersion, LIMITS, owner, requestId, tokenName, tokenValue, toolName } from '../../src/pane-tokens.ts';
+import { answerStage, charCount, charLimit, eventName, exchangeName, exchangeVersion, fieldName, fieldText, flagText, idText, idTextOf, LIMITS, offeredName, offeredVersion, optIn, owner, refusalDetail, requestId, requestPrefix, segmentIndex, timingMs, timingName, tokenName, tokenValue, toolName, wireText } from '../../src/pane-tokens.ts';
 
 test('the limits are the herdr token limits the protocol was written against', () => {
   assert.deepEqual(LIMITS, { valueMax: 80, nameMax: 32, idMax: 16, ownNamesPerPane: 10, toolMax: 20, exchangeMax: 16, versionMax: 99 });
@@ -77,4 +77,53 @@ test('a name of the right length with characters outside its shape is refused as
   assert.deepEqual(toolName('t.ol'), { kind: 'err', error: { reason: 'bad-characters', subject: 'ToolName' } });
   assert.deepEqual(toolName(''), { kind: 'err', error: { reason: 'empty', subject: 'ToolName' } });
   assert.deepEqual(tokenName('.'.repeat(33)), { kind: 'err', error: { reason: 'too-long', subject: 'TokenName' } });
+});
+
+test('the typed field brands refuse what the plugin parsers refused, and accept what they accepted', () => {
+  assert.equal(fieldName('note').kind, 'ok');
+  assert.deepEqual(fieldName('two words'), { kind: 'err', error: { reason: 'bad-characters', subject: 'FieldName' } });
+  assert.deepEqual(flagText('a'.repeat(33)), { kind: 'err', error: { reason: 'too-long', subject: 'FlagText' } });
+  assert.deepEqual(requestPrefix(''), { kind: 'err', error: { reason: 'empty', subject: 'RequestPrefix' } });
+  assert.equal(answerStage('x'.repeat(80)).kind, 'ok');
+  assert.equal(answerStage('x'.repeat(81)).kind, 'err');
+  assert.equal(eventName('compact-done').kind, 'ok');
+  assert.equal(optIn('TAB_RECAP_HERDR_EVENTS').kind, 'ok');
+  assert.deepEqual(optIn('lower'), { kind: 'err', error: { reason: 'bad-characters', subject: 'OptIn' } });
+  assert.equal(timingName('deadline-ms').kind, 'ok');
+});
+
+test('the numeric brands take whole numbers in their range only', () => {
+  assert.equal(charLimit(1).kind, 'ok');
+  assert.equal(charLimit(80).kind, 'ok');
+  assert.equal(charLimit(0).kind, 'err');
+  assert.equal(charLimit(81).kind, 'err');
+  assert.equal(charLimit(1.5).kind, 'err');
+  assert.equal(timingMs(0).kind, 'ok');
+  assert.deepEqual(timingMs(-1), { kind: 'err', error: { reason: 'bad-grammar', subject: 'TimingMs' } });
+  assert.equal(charCount(0).kind, 'ok');
+  assert.equal(charCount(-1).kind, 'err');
+  assert.equal(segmentIndex(0).kind, 'ok');
+  assert.equal(segmentIndex(0.5).kind, 'err');
+  assert.equal(offeredVersion(100).kind, 'ok');
+  assert.equal(offeredVersion(Number.NaN).kind, 'err');
+  assert.equal(offeredVersion('1').kind, 'err');
+});
+
+test('the text brands read a string whole and refuse anything else', () => {
+  assert.deepEqual(wireText('a:b'), { kind: 'ok', value: 'a:b' });
+  assert.deepEqual(wireText(1), { kind: 'err', error: { reason: 'bad-grammar', subject: 'WireText' } });
+  assert.equal(fieldText('').kind, 'ok');
+  assert.equal(fieldText(null).kind, 'err');
+  assert.equal(offeredName('compact').kind, 'ok');
+  assert.equal(offeredName(undefined).kind, 'err');
+  assert.equal(refusalDetail('x'.repeat(500)).kind, 'ok');
+  assert.equal(refusalDetail(3).kind, 'err');
+  assert.deepEqual(idText('r1'), { kind: 'ok', value: 'r1' });
+  assert.deepEqual(idText('r:1'), { kind: 'err', error: { reason: 'bad-characters', subject: 'IdText' } });
+});
+
+test('the id text of a wire value is what stands before the first colon', () => {
+  assert.equal(idTextOf('r1:note'), 'r1');
+  assert.equal(idTextOf('r1'), 'r1');
+  assert.equal(idTextOf(':x'), '');
 });

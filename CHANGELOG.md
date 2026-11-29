@@ -5,6 +5,17 @@ versions follow semver, below 1.0.0 a minor may break.
 
 ## Unreleased
 
+### Changed
+
+- `./pane-tokens`: the brands (`TokenName`, `Owner` and the rest) use the `./core` brand marker, so a consumer's `Brand` from `./core` and the pane-token brands are one type (HERDR-ADR-0023). This is a type-level break below 1.0: 0.5.0 keyed its brands with `__brand`. Wire bytes are unchanged.
+- `./pane-tokens`: the text fields of an `Exchange` and of a `FieldSpec` carry brands (`RequestPrefix`, `AnswerStage`, `EventName`, `OptIn`, `Timing`, `FieldName`, `FlagText`, `CharLimit`), `RequestFields` values are `FieldValue`, `RegistryRefusal.detail` is a `RefusalDetail`, `Refused.rawId` and a foreign-id answer carry an `IdText`, and `parseCapability` reads any value whole and keeps the names and versions its grammar matches as `OfferedName` and `OfferedVersion`. Build each with its checked constructor.
+- `failureStage` and `terminalStage` return the literal template types `FailureStage` and `TerminalStage`; `isFailureStage` takes `unknown`.
+
+### Added
+
+- `./pane-tokens`: the checked constructors of the new brands (`fieldName`, `flagText`, `charLimit`, `wireText`, `fieldText`, `idText`, `idTextOf`, `requestPrefix`, `answerStage`, `eventName`, `optIn`, `timingName`, `timingMs`, `refusalDetail`, `charCount`, `segmentIndex`, `offeredName`, `offeredVersion`) and `Brand`, `Word`, `FlagValue`, `FieldValue` and `Timing`.
+- `./pane-tokens`: the typed twins `takeRequests` (a map of `WireText`, a `SeenProbe` answering `seen` or `fresh`), `answerWrite` (a `WireText` stage), `capabilityValueTyped` (a `SettingCheck` answering `on` or `off`, with `SettingState` and `SeenState`), `TokenSnapshot`, `AnswerSplit`, `ExchangeEntry`, and the owner-keyed `answerPrefix`, with `FAILURE_PREFIX`, `REFUSED_PREFIX`, `UNSUPPORTED_PREFIX` and `ANSWER_SEPARATOR`, and `parseRequest`, `serializeRequest`, `answerValue`, `badIdValue`, `terminalsOf` and `idGrammarOf`.
+
 ## 0.5.0 - 2026-11-16
 
 ### Added

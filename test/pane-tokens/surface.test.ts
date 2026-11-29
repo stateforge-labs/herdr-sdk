@@ -4,21 +4,26 @@ import { readFileSync } from 'node:fs';
 import * as paneTokens from '../../src/pane-tokens.ts';
 import * as typing from '../../src/typing.ts';
 import { answerToken, capabilityToken, defineExchange, exchangeName, exchangeVersion, leaseToken, owner } from '../../src/pane-tokens.ts';
-import { unwrap } from './support/exchanges.ts';
+import { prefixOf, stagesOf, unwrap } from './support/exchanges.ts';
 
 const PANE_TOKEN_VALUES = [
-  'INTERRUPTED_REASON', 'LEASE_RETRY_MS', 'LEASE_TTL_MS', 'LIMITS', 'answer', 'answerToken', 'buildRegistry', 'capabilityToken', 'capabilityValue',
-  'defineExchange', 'err', 'exchangeName', 'exchangeVersion', 'failureStage', 'isFailureStage', 'leaseBlocked', 'leaseToken', 'must', 'observe',
-  'ok', 'owner', 'ownerTable', 'parseCapability', 'request', 'requestId', 'take', 'terminalStage', 'tokenName', 'tokenValue', 'toolName',
-  'wireNames', 'withdraw',
+  'ANSWER_SEPARATOR', 'FAILURE_PREFIX', 'INTERRUPTED_REASON', 'LEASE_RETRY_MS', 'LEASE_TTL_MS', 'LIMITS', 'REFUSED_PREFIX', 'SeenState', 'SettingState', 'UNSUPPORTED_PREFIX',
+  'answer', 'answerPrefix', 'answerStage', 'answerToken', 'answerValue', 'answerWrite', 'badIdValue', 'buildRegistry', 'capabilityToken', 'capabilityValue',
+  'capabilityValueTyped', 'charCount', 'charLimit', 'defineExchange', 'err', 'eventName', 'exchangeName', 'exchangeVersion', 'failureStage',
+  'fieldName', 'fieldText', 'flagText', 'idGrammarOf', 'idText', 'idTextOf', 'isFailureStage', 'leaseBlocked', 'leaseToken', 'must', 'observe', 'offeredName',
+  'offeredVersion', 'ok', 'optIn', 'owner', 'ownerTable', 'parseCapability', 'parseRequest', 'refusalDetail', 'request', 'requestId', 'requestPrefix',
+  'segmentIndex', 'serializeRequest', 'take', 'takeRequests', 'terminalStage', 'terminalsOf', 'timingMs', 'timingName', 'tokenName', 'tokenValue', 'toolName', 'wireNames', 'wireText',
+  'withdraw',
 ];
 
 const TYPING_VALUES = ['clientPaneInput', 'clientPaneTokens', 'createTypingLease', 'pluginPaneOpen', 'typeLine', 'typedLine', 'withTypingLease'];
 
 const TYPES = [
-  'Result', 'TokenName', 'TokenValue', 'RequestId', 'ToolName', 'ExchangeName', 'ExchangeVersion', 'Owner', 'IdGrammar', 'WordShape', 'Refusal',
-  'TokenMap', 'TokenWrite', 'FieldSpec', 'RequestFields', 'Exchange', 'Terminal', 'RegistryRefusal', 'Registry', 'OwnerTable', 'Capability',
-  'AnswerState', 'SeenCheck', 'Taken', 'Refused', 'Taking', 'PaneId', 'TokenFault', 'PaneTokenStore', 'PaneInput', 'LeaseClock', 'LeaseEvent',
+  'Result', 'Brand', 'TokenName', 'TokenValue', 'RequestId', 'ToolName', 'ExchangeName', 'ExchangeVersion', 'Owner', 'Word', 'FieldName', 'FlagText', 'CharLimit', 'IdText',
+  'WireText', 'FieldText', 'FlagValue', 'FieldValue', 'SegmentIndex', 'RequestPrefix', 'AnswerStage', 'EventName', 'OptIn', 'TimingName', 'TimingMs', 'RefusalDetail',
+  'CharCount', 'OfferedName', 'OfferedVersion', 'IdGrammar', 'WordShape', 'Refusal', 'TokenMap', 'TokenSnapshot', 'TokenWrite', 'FieldSpec', 'RequestFields', 'Exchange',
+  'Timing', 'Terminal', 'AnswerSplit', 'FailureStage', 'TerminalStage', 'RegistryRefusal', 'Registry', 'OwnerTable', 'Capability', 'ExchangeEntry', 'Setting', 'SettingCheck',
+  'AnswerState', 'Seen', 'SeenCheck', 'SeenProbe', 'Taken', 'Refused', 'Taking', 'PaneId', 'TokenFault', 'PaneTokenStore', 'PaneInput', 'LeaseClock', 'LeaseEvent',
   'Acquired', 'TypingLease', 'Leased', 'TypedLine', 'LineRefusal', 'PanePlacement', 'PluginPaneRequest',
 ];
 
@@ -45,9 +50,9 @@ test('the owner tab-recap yields the token names tab-recap writes today, byte fo
     owner: tabRecap,
     name: unwrap(exchangeName('compact')),
     version: unwrap(exchangeVersion(1)),
-    requestPrefix: 'compact-req-',
+    requestPrefix: prefixOf('compact-req-'),
     request: [{ kind: 'id', grammar: 'legacy-length' }],
-    answerStages: ['queued'],
+    answerStages: stagesOf(['queued']),
     failureReasons: ['interrupted'],
     events: [],
     optIn: null,

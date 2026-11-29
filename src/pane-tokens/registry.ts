@@ -1,19 +1,19 @@
 import { err, ok, ResultKind } from './result.ts';
 import type { Result } from './result.ts';
-import { LIMITS, exchangeName, exchangeVersion } from './primitives.ts';
-import type { Owner, TokenName } from './primitives.ts';
+import { LIMITS, detailOf, exchangeName, exchangeVersion } from './primitives.ts';
+import type { Owner, RefusalDetail, RequestPrefix, TokenName } from './primitives.ts';
 import { answerToken, FAILURE_PREFIX, INTERRUPTED_REASON, terminalStage, terminalsOf } from './exchange.ts';
 import type { Exchange } from './exchange.ts';
 import { capabilityToken } from './capability.ts';
 
 export type RegistryRefusal = {
   readonly reason: 'duplicate-name' | 'duplicate-prefix' | 'prefix-overlap' | 'bad-name' | 'bad-version' | 'name-too-long' | 'value-too-long' | 'too-many-own-names' | 'missing-interrupted' | 'mixed-owners';
-  readonly detail: string;
+  readonly detail: RefusalDetail;
 };
 
 export type Registry = { readonly owner: Owner; readonly exchanges: readonly Exchange[]; readonly ownNames: readonly TokenName[] };
 
-export type OwnerTable = { readonly writable: readonly TokenName[]; readonly readPrefixes: readonly string[] };
+export type OwnerTable = { readonly writable: readonly TokenName[]; readonly readPrefixes: readonly RequestPrefix[] };
 
 const Why = {
   DuplicateName: 'duplicate-name',
@@ -30,11 +30,11 @@ const Why = {
 
 const NO_OWNER = 'no exchange names an owner';
 
-const refusal = (reason: RegistryRefusal['reason'], detail: string): Result<never, RegistryRefusal> => err({ reason, detail });
+const refusal = (reason: RegistryRefusal['reason'], detail: string): Result<never, RegistryRefusal> => err({ reason, detail: detailOf(detail) });
 
-const firstDuplicate = (values: readonly string[]): string | null => values.find((value, at) => values.indexOf(value) !== at) ?? null;
+const firstDuplicate = <T extends string>(values: readonly T[]): T | null => values.find((value, at) => values.indexOf(value) !== at) ?? null;
 
-const firstPrefixOfAnother = (prefixes: readonly string[]): string | null =>
+const firstPrefixOfAnother = (prefixes: readonly RequestPrefix[]): RequestPrefix | null =>
   prefixes.find((prefix) => prefixes.some((other) => other !== prefix && other.startsWith(prefix))) ?? null;
 
 function longestAnswer(exchange: Exchange): number {

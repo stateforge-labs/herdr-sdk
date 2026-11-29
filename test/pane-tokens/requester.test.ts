@@ -2,7 +2,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { observe, request, requestId, take, withdraw } from '../../src/pane-tokens.ts';
 import type { AnswerState, IdGrammar, RequestFields, RequestId } from '../../src/pane-tokens.ts';
-import { compactLike, handoffLike, OWNER_NAMES, ownerOf, registryOf, toolOf, unwrap } from './support/exchanges.ts';
+import { compactLike, fieldOf, handoffLike, OWNER_NAMES, ownerOf, registryOf, toolOf, unwrap } from './support/exchanges.ts';
 
 const idOf = (raw: string, grammar: IdGrammar): RequestId => unwrap(requestId(raw, grammar));
 
@@ -70,7 +70,7 @@ for (const raw of OWNER_NAMES) {
     });
 
     test('a request that breaks its field grammar is refused and writes nothing', () => {
-      const value = { ...parsedOf('handoff-req-x', 'r1:beta'), target: 'two words' };
+      const value = { ...parsedOf('handoff-req-x', 'r1:beta'), target: fieldOf('two words') };
       assert.deepEqual(request(handoff, toolOf('alpha'), value), { kind: 'err', error: { reason: 'bad-characters', subject: 'target' } });
     });
 

@@ -43,3 +43,18 @@ describe('package exports of the compiled build', () => {
     );
   });
 });
+
+describe('the pane-token brands of the compiled build', () => {
+  const PRIMITIVES = join(PACKAGE_ROOT, 'dist/pane-tokens/primitives.d.ts');
+  const RUNTIME = join(PACKAGE_ROOT, 'dist/pane-tokens/primitives.js');
+
+  test('primitives.d.ts takes Brand from the core kernel and declares no string brand key', () => {
+    const declarations = readFileSync(PRIMITIVES, 'utf8');
+    assert.match(declarations, /from '\.\.\/core\/kernel\.js'/);
+    assert.doesNotMatch(declarations, /__brand/);
+  });
+
+  test('primitives.js imports no core module, so the entry bundles no core runtime', () => {
+    assert.doesNotMatch(readFileSync(RUNTIME, 'utf8'), /core\//);
+  });
+});

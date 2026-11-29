@@ -1,7 +1,7 @@
 import { ok, ResultKind } from './result.ts';
 import type { Result } from './result.ts';
 import { requestId, toolName } from './primitives.ts';
-import type { ExchangeName, Refusal, RequestId, TokenValue, ToolName } from './primitives.ts';
+import type { ExchangeName, IdText, Refusal, RequestId, TokenValue, ToolName, WireText } from './primitives.ts';
 import { answerToken, answerValue, badIdValue, parseRequest } from './exchange.ts';
 import type { Exchange } from './exchange.ts';
 import { idGrammarOf, idTextOf } from './codec.ts';
@@ -13,7 +13,13 @@ export type SeenCheck = (exchange: ExchangeName, tool: ToolName, id: RequestId) 
 
 export type Taken = { readonly exchange: Exchange; readonly tool: ToolName; readonly id: RequestId; readonly value: RequestFields };
 
-export type Refused = { readonly exchange: Exchange; readonly tool: ToolName; readonly rawId: string; readonly answer: TokenValue };
+export const SeenState = { Seen: 'seen', Fresh: 'fresh' } as const;
+
+export type Seen = (typeof SeenState)[keyof typeof SeenState];
+
+export type SeenProbe = (exchange: ExchangeName, tool: ToolName, id: RequestId) => Seen;
+
+export type Refused = { readonly exchange: Exchange; readonly tool: ToolName; readonly rawId: IdText; readonly answer: TokenValue };
 
 export type Taking = { readonly taken: readonly Taken[]; readonly refused: readonly Refused[] };
 
@@ -49,10 +55,10 @@ function readOne(registry: Registry, seen: SeenCheck, name: string, raw: string)
   return { kind: ReadKind.Taken, taken: { exchange, tool: tool.value, id: parsed.value.id, value: parsed.value } };
 }
 
-export function take(registry: Registry, tokens: TokenMap, seen: SeenCheck): Taking {
+function takeEntries(registry: Registry, tokens: Iterable<readonly [string, string]>, seen: SeenCheck): Taking {
   const taken: Taken[] = [];
   const refused: Refused[] = [];
-  for (const [name, raw] of Object.entries(tokens)) {
+  for (const [name, raw] of tokens) {
     const read = readOne(registry, seen, name, raw);
     if (read.kind === ReadKind.Taken) {
       taken.push(read.taken);
@@ -64,6 +70,11 @@ export function take(registry: Registry, tokens: TokenMap, seen: SeenCheck): Tak
   return { taken, refused };
 }
 
+export const take = (registry: Registry, tokens: TokenMap, seen: SeenCheck): Taking => takeEntries(registry, Object.entries(tokens), seen);
+
+export const takeRequests = (registry: Registry, tokens: ReadonlyMap<WireText, WireText>, seen: SeenProbe): Taking =>
+  takeEntries(registry, tokens, (exchange, tool, id) => seen(exchange, tool, id) === SeenState.Seen);
+
 export function answer(exchange: Exchange, id: RequestId, stage: string): Result<TokenWrite, Refusal> {
   const name = answerToken(exchange);
   if (name.kind === ResultKind.Err) {
@@ -72,3 +83,5 @@ export function answer(exchange: Exchange, id: RequestId, stage: string): Result
   const value = answerValue(exchange, id, stage);
   return value.kind === ResultKind.Err ? value : ok({ name: name.value, value: value.value });
 }
+
+export const answerWrite = (exchange: Exchange, id: RequestId, stage: WireText): Result<TokenWrite, Refusal> => answer(exchange, id, stage);

@@ -1,7 +1,7 @@
-import { must, ok } from './result.ts';
+import { must, ok, ResultKind } from './result.ts';
 import type { Result } from './result.ts';
-import { RefusalWhy, refuse, tokenName, tokenValue } from './primitives.ts';
-import type { ExchangeVersion, Owner, Refusal, TokenName, TokenValue } from './primitives.ts';
+import { RefusalWhy, offeredName, offeredVersion, refuse, tokenName, tokenValue, wireText } from './primitives.ts';
+import type { ExchangeVersion, OfferedName, OfferedVersion, OptIn, Owner, Refusal, TokenName, TokenValue } from './primitives.ts';
 import type { Exchange } from './exchange.ts';
 
 const CAPABILITY_SUFFIX = '-x';
@@ -20,28 +20,37 @@ const KINDS_ITEM = /^kinds([1-9][0-9]*)$/;
 
 const EntryKind = { Exchange: 'exchange', Kinds: 'kinds' } as const;
 
-export type Capability = { readonly exchanges: readonly { readonly name: string; readonly version: number }[]; readonly kinds: number | null };
+export type ExchangeEntry = { readonly name: OfferedName; readonly version: OfferedVersion };
 
-type ExchangeEntry = { readonly name: string; readonly version: number };
+export type Capability = { readonly exchanges: readonly ExchangeEntry[]; readonly kinds: OfferedVersion | null };
 
-type Entry = { readonly kind: 'exchange'; readonly entry: ExchangeEntry } | { readonly kind: 'kinds'; readonly version: number };
+export const SettingState = { On: 'on', Off: 'off' } as const;
+
+export type Setting = (typeof SettingState)[keyof typeof SettingState];
+
+export type SettingCheck = (setting: OptIn) => Setting;
+
+type Entry = { readonly kind: 'exchange'; readonly entry: ExchangeEntry } | { readonly kind: 'kinds'; readonly version: OfferedVersion };
 
 export const capabilityToken = (owner: Owner): TokenName => must(tokenName(`${owner}${CAPABILITY_SUFFIX}`));
 
-const entryOf = (item: string): Entry | null => {
+function entryOf(item: string): Entry | null {
   const kinds = KINDS_ITEM.exec(item);
   if (kinds?.[1] !== undefined) {
-    return { kind: EntryKind.Kinds, version: Number(kinds[1]) };
+    const version = offeredVersion(Number(kinds[1]));
+    return version.kind === ResultKind.Ok ? { kind: EntryKind.Kinds, version: version.value } : null;
   }
-  const [, name, digits] = EXCHANGE_ITEM.exec(item) ?? [];
-  return name === undefined || digits === undefined ? null : { kind: EntryKind.Exchange, entry: { name, version: Number(digits) } };
-};
+  const [, text, digits] = EXCHANGE_ITEM.exec(item) ?? [];
+  const name = offeredName(text);
+  const version = offeredVersion(Number(digits));
+  return name.kind === ResultKind.Ok && version.kind === ResultKind.Ok ? { kind: EntryKind.Exchange, entry: { name: name.value, version: version.value } } : null;
+}
 
 const unofferable = (exchange: Exchange): boolean => !EXCHANGE_NAME.test(exchange.name) || exchange.name === KINDS;
 
-const enabled = (isOn: (setting: string) => boolean) => (exchange: Exchange): boolean => exchange.optIn === null || isOn(exchange.optIn);
+const enabled = (isOn: (setting: OptIn) => boolean) => (exchange: Exchange): boolean => exchange.optIn === null || isOn(exchange.optIn);
 
-export function capabilityValue(exchanges: readonly Exchange[], kindsVersion: ExchangeVersion, isOn: (setting: string) => boolean = (): boolean => true): Result<TokenValue, Refusal> {
+export function capabilityValue(exchanges: readonly Exchange[], kindsVersion: ExchangeVersion, isOn: (setting: OptIn) => boolean = (): boolean => true): Result<TokenValue, Refusal> {
   const offending = exchanges.find(unofferable);
   if (offending !== undefined) {
     return refuse(RefusalWhy.BadGrammar, offending.name);
@@ -50,10 +59,18 @@ export function capabilityValue(exchanges: readonly Exchange[], kindsVersion: Ex
   return tokenValue([...items, `${KINDS}${kindsVersion}`].join(ITEM_SEPARATOR));
 }
 
-export function parseCapability(raw: string): Result<Capability, Refusal> {
+export function capabilityValueTyped(exchanges: readonly Exchange[], kindsVersion: ExchangeVersion, isOn: SettingCheck = (): Setting => SettingState.On): Result<TokenValue, Refusal> {
+  return capabilityValue(exchanges, kindsVersion, (setting) => isOn(setting) === SettingState.On);
+}
+
+export function parseCapability(raw: unknown): Result<Capability, Refusal> {
+  const text = wireText(raw);
+  if (text.kind === ResultKind.Err) {
+    return refuse(text.error.reason, CAPABILITY_SUBJECT);
+  }
   const exchanges: ExchangeEntry[] = [];
-  const kinds: number[] = [];
-  for (const item of raw.split(ITEM_SEPARATOR)) {
+  const kinds: OfferedVersion[] = [];
+  for (const item of text.value.split(ITEM_SEPARATOR)) {
     const entry = entryOf(item);
     if (entry === null) {
       return refuse(RefusalWhy.BadGrammar, CAPABILITY_SUBJECT);

@@ -78,7 +78,7 @@ export const ALLOWED_IMPORTS: Readonly<Record<Layer, readonly Layer[]>> = {
   // HERDR-ADR-0020: the herdr-core client stands alone; its test kit sees only it.
   [Layer.Core]: [Layer.Core],
   [Layer.CoreTestKit]: [Layer.CoreTestKit, Layer.Core],
-  [Layer.PaneTokens]: [Layer.PaneTokens],
+  [Layer.PaneTokens]: [Layer.PaneTokens, Layer.Core],
   [Layer.Typing]: [Layer.Typing, Layer.PaneTokens, Layer.Client, Layer.Errors, Layer.Generated],
   [Layer.Entry]: ALL_LAYERS,
 };

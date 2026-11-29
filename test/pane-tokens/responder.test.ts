@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { answer, requestId, take } from '../../src/pane-tokens.ts';
-import type { ExchangeName, RequestId, SeenCheck, Taking, ToolName } from '../../src/pane-tokens.ts';
+import { answer, answerWrite, requestId, take, takeRequests, wireText } from '../../src/pane-tokens.ts';
+import type { ExchangeName, RequestId, SeenCheck, SeenProbe, Taking, ToolName, WireText } from '../../src/pane-tokens.ts';
 import { compactLike, handoffLike, OWNER_NAMES, ownerOf, registryOf, unwrap } from './support/exchanges.ts';
 
 const nothingSeen: SeenCheck = () => false;
@@ -82,6 +82,33 @@ for (const raw of OWNER_NAMES) {
     test('a compact answer is truncated to 80 characters', () => {
       const written = unwrap(answer(compact, unwrap(requestId('r1', 'legacy-length')), 'x'.repeat(78)));
       assert.equal(written.value, `r1:${'x'.repeat(78)}`.slice(0, 80));
+    });
+  });
+}
+
+for (const raw of OWNER_NAMES) {
+  const who = ownerOf(raw);
+  const registry = registryOf(who, [compactLike(who), handoffLike(who)]);
+
+  describe(`typed responder for owner ${raw}`, () => {
+    const wire = (entries: readonly (readonly [string, string])[]): ReadonlyMap<WireText, WireText> =>
+      new Map(entries.map(([name, value]) => [unwrap(wireText(name)), unwrap(wireText(value))]));
+
+    test('takeRequests reads a map of wire texts like take reads a record, in map order', () => {
+      const result = takeRequests(registry, wire([['handoff-req-alpha', 'r1:beta'], ['compact-req-coord', 'r2:why']]), () => 'fresh');
+      assert.deepEqual(result.taken.map((item) => [item.tool, item.id]), [['alpha', 'r1'], ['coord', 'r2']]);
+    });
+
+    test('takeRequests skips a request the probe has seen and refuses a bad id with the published answer', () => {
+      const seen: SeenProbe = (_exchange, tool) => (tool === 'alpha' ? 'seen' : 'fresh');
+      const result = takeRequests(registry, wire([['handoff-req-alpha', 'r1:beta'], ['handoff-req-gamma', 'bad.id:beta']]), seen);
+      assert.deepEqual(result.taken, []);
+      assert.deepEqual(result.refused.map((item) => [item.rawId, item.answer]), [['bad.id', 'bad.id:failed-bad-id']]);
+    });
+
+    test('answerWrite writes the answer token of the exchange with the id and the stage', () => {
+      const write = unwrap(answerWrite(handoffLike(who), idOf('r1'), unwrap(wireText('queued'))));
+      assert.deepEqual(write, { name: `${raw}-handoff`, value: 'r1:queued' });
     });
   });
 }

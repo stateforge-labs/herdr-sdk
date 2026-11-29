@@ -33,19 +33,48 @@ Each check returns a `Result` with a `Refusal` (`reason`: `empty`, `too-long`, `
 
 `WordShape` is `word` or `pane-part` (letters and digits, never the word `refresh`).
 
+Every brand here is `Brand<Carrier, Name>` from `./core` (the same marker, `Brand` is re-exported), so a value branded by a consumer with `./core` and a value made here are one type. Below 1.0 that is a type-level break from 0.5.0, which used a local `__brand` key.
+
+### Checked field texts
+
+The brands the fields of an exchange carry. Each check returns a `Result` with a `Refusal`; none truncates or rewrites its input.
+
+| Export | Type it makes | Rule |
+| --- | --- | --- |
+| `fieldName` | `FieldName` | 1 to 32 of `A-Z a-z 0-9 _ -` |
+| `flagText` | `FlagText` | 1 to 32 of `A-Z a-z 0-9 _ -` |
+| `charLimit` | `CharLimit` | an integer from 1 to 80 |
+| `requestPrefix` | `RequestPrefix` | 1 to 32 of `A-Z a-z 0-9 _ -` |
+| `answerStage` | `AnswerStage` | 1 to 80 of `A-Z a-z 0-9 _ -` |
+| `eventName` | `EventName` | 1 to 32 of `A-Z a-z 0-9 _ -` |
+| `optIn` | `OptIn` | 1 to 32 characters, `A-Z` first, then `A-Z 0-9 _` |
+| `timingName`, `timingMs` | `TimingName`, `TimingMs` | a name as `eventName`; a whole number of milliseconds, 0 or more |
+| `wireText`, `fieldText` | `WireText`, `FieldText` | any string, read whole |
+| `idText`, `idTextOf` | `IdText` | text without `:`; `idTextOf` cuts a wire value at its first `:` |
+| `refusalDetail`, `charCount`, `segmentIndex` | `RefusalDetail`, `CharCount`, `SegmentIndex` | a string; a whole number from 0; a whole number from 0 |
+| `offeredName`, `offeredVersion` | `OfferedName`, `OfferedVersion` | a name and a version read from a capability value, kept as the grammar matched them |
+
+`Word`, `FlagValue` and `FieldValue` (`FieldText`, a boolean or `null`) complete the set.
+
 ### Exchanges
 
 | Export | What it is |
 | --- | --- |
-| `Exchange` | one request and answer protocol: `owner`, `name`, `version`, `requestPrefix`, `request` (a list of `FieldSpec`), `answerStages`, `failureReasons`, `refusalReasons`, `unsupportedReasons`, `events`, `optIn`, `timing`, `truncatesAnswer` |
+| `Exchange`, `Timing` | one request and answer protocol: `owner`, `name`, `version`, `requestPrefix`, `request` (a list of `FieldSpec`), `answerStages`, `failureReasons`, `refusalReasons`, `unsupportedReasons`, `events`, `optIn`, `timing`, `truncatesAnswer`; each text field carries its brand |
 | `FieldSpec` | one field of a request value: the `id` first, then `word`, `flag` and `rest` fields, joined by `:` |
 | `RequestFields` | the parsed fields of a request, with its `id` |
-| `TokenMap`, `TokenWrite` | the tokens of a pane, and one token to write (`null` deletes) |
+| `TokenMap`, `TokenSnapshot`, `TokenWrite` | the tokens of a pane as read, the same with branded values, and one token to write (`null` deletes) |
 | `defineExchange` | identity, for type inference |
+| `parseRequest`, `serializeRequest` | read a request value into the `RequestFields` of an exchange, and write them back |
+| `answerValue`, `badIdValue` | the answer value of an exchange for an id and a stage, and the failed value for an id that is not valid |
+| `terminalsOf` | the `Terminal` answers an exchange can end with |
+| `idGrammarOf` | the `IdGrammar` a list of `FieldSpec` demands of its id |
 | `INTERRUPTED_REASON` | `interrupted`, the failure reason every exchange must declare |
-| `Terminal`, `terminalStage` | a final answer (`failed`, `refused`, `unsupported`) and its stage text (`failed-<reason>` and so on) |
-| `failureStage`, `isFailureStage` | write and recognise a `failed-` stage |
-| `answerToken` | the answer token name, `<owner>-<exchange name>` |
+| `Terminal`, `terminalStage`, `TerminalStage` | a final answer (`failed`, `refused`, `unsupported`) and its stage text (`failed-<reason>` and so on) |
+| `failureStage`, `isFailureStage`, `FailureStage` | write and recognise a `failed-` stage |
+| `FAILURE_PREFIX`, `REFUSED_PREFIX`, `UNSUPPORTED_PREFIX` | `failed-`, `refused-`, `unsupported-` |
+| `answerToken`, `answerPrefix` | the answer token name, `<owner>-<exchange name>`, and its owner prefix `<owner>-` |
+| `ANSWER_SEPARATOR`, `AnswerSplit` | `:`, and the id and stage an answer value is cut into |
 
 ### Registry and capability
 
@@ -56,7 +85,8 @@ Each check returns a `Result` with a `Refusal` (`reason`: `empty`, `too-long`, `
 | `OwnerTable`, `ownerTable` | the names the owner writes and the request prefixes it reads |
 | `wireNames` | every name of the registry on the wire: the capability token, `failed-`, and each request prefix, answer token and event |
 | `capabilityToken` | `<owner>-x` |
-| `capabilityValue`, `parseCapability`, `Capability` | the advertised exchanges and kinds version, for example `compact1,handoff1,kinds2`, and its parsed form |
+| `capabilityValue`, `capabilityValueTyped`, `SettingCheck`, `Setting`, `SettingState` | the advertised exchanges and kinds version, for example `compact1,handoff1,kinds2`; the typed twin asks each switch as `on` or `off` |
+| `parseCapability`, `Capability`, `ExchangeEntry` | the parsed form: any name and version the grammar matches, read whole |
 
 ### Requesting and answering
 
@@ -65,7 +95,8 @@ Each check returns a `Result` with a `Refusal` (`reason`: `empty`, `too-long`, `
 | `request`, `withdraw` | the token writes that place or clear a request of a tool |
 | `observe`, `AnswerState` | read the answer token for a request id: `not-seen`, a live stage, `failed`, `refused`, `unsupported`, `foreign-id` or `unreadable` |
 | `take`, `SeenCheck`, `Taken`, `Refused`, `Taking` | read the requests of a pane: taken requests, and bad ids refused with `failed-bad-id` |
-| `answer` | the token write of an answer stage |
+| `takeRequests`, `SeenProbe`, `Seen`, `SeenState` | the typed twin of `take`: a map of `WireText`, and a probe that answers `seen` or `fresh` |
+| `answer`, `answerWrite` | the token write of an answer stage; the twin takes the stage as `WireText` |
 
 ### Lease grammar
 

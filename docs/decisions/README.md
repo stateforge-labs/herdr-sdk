@@ -26,5 +26,6 @@ Ids are **HERDR-ADR-NNNN** (the library's own sequence). The voice engine's reco
 | [HERDR-ADR-0020](HERDR-ADR-0020-a-herdr-core-client.md) | A typed client of the herdr-core socket, as the ./core entry | accepted |
 | [HERDR-ADR-0021](HERDR-ADR-0021-one-folder-per-product.md) | One folder per product, tests mirror the sources, build tooling under tools/ (amends 0003) | proposed |
 | [HERDR-ADR-0022](HERDR-ADR-0022-publish-to-npm-with-trusted-publishing.md) | Publish @stateforge-labs/herdr-sdk to npm with trusted publishing (supersedes 0019) | accepted |
+| [HERDR-ADR-0023](HERDR-ADR-0023-pane-tokens-share-the-core-brand.md) | Pane tokens share the core brand marker (amends 0003) | accepted |
 
 Cross-project (not written here): hub ADR-0030 "Depend on the extracted @stateforge-labs/herdr-sdk package" supersedes hub ADR-0003 and amends hub ADR-0012, 0022 and 0029; the hub ADR changes are listed in [plan section 8](../architecture/plan.md#8-migration).

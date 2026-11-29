@@ -2,15 +2,15 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { answer, answerToken, buildRegistry, defineExchange, exchangeName, exchangeVersion, request, requestId, tokenName, wireNames, withdraw } from '../../src/pane-tokens.ts';
 import type { Exchange, Owner, RegistryRefusal, Result, TokenName } from '../../src/pane-tokens.ts';
-import { OWNER_NAMES, ownerOf, toolOf, unwrap } from './support/exchanges.ts';
+import { OWNER_NAMES, eventsOf, fieldNameOf, fieldOf, ownerOf, prefixOf, stageOf, stagesOf, toolOf, unwrap } from './support/exchanges.ts';
 
 const probe = (who: Owner, raw: string, over: Partial<Exchange> = {}): Exchange => defineExchange({
   owner: who,
   name: unwrap(exchangeName(raw)),
   version: unwrap(exchangeVersion(1)),
-  requestPrefix: 'probe-req-',
+  requestPrefix: prefixOf('probe-req-'),
   request: [{ kind: 'id', grammar: 'token-safe' }],
-  answerStages: ['queued', 'running', 'done'],
+  answerStages: stagesOf(['queued', 'running', 'done']),
   failureReasons: ['bad-id', 'interrupted'],
   events: [],
   optIn: null,
@@ -33,13 +33,13 @@ for (const raw of OWNER_NAMES) {
 
   describe(`registry for owner ${raw}`, () => {
     test('a registry of distinct exchanges lists the fixed names and one answer token per exchange', () => {
-      const built = unwrap(buildRegistry([probe(who, 'probe'), probe(who, 'other-x', { requestPrefix: 'other-req-' })], names(['status'])));
+      const built = unwrap(buildRegistry([probe(who, 'probe'), probe(who, 'other-x', { requestPrefix: prefixOf('other-req-') })], names(['status'])));
       assert.equal(built.owner, raw);
       assert.deepEqual(built.ownNames, ['status', `${raw}-probe`, `${raw}-other-x`]);
     });
 
     test('two exchanges sharing a name are refused', () => {
-      const result = buildRegistry([probe(who, 'probe'), probe(who, 'probe', { requestPrefix: 'other-req-' })], []);
+      const result = buildRegistry([probe(who, 'probe'), probe(who, 'probe', { requestPrefix: prefixOf('other-req-') })], []);
       assert.deepEqual(refused(result), { reason: 'duplicate-name', detail: 'probe' });
     });
 
@@ -49,9 +49,9 @@ for (const raw of OWNER_NAMES) {
     });
 
     test('a request prefix that lets a 20-character tool name pass 32 characters is refused, 12 is accepted', () => {
-      const tooLong = buildRegistry([probe(who, 'probe', { requestPrefix: 'probe-req-xyz' })], []);
+      const tooLong = buildRegistry([probe(who, 'probe', { requestPrefix: prefixOf('probe-req-xyz') })], []);
       assert.deepEqual(refused(tooLong), { reason: 'name-too-long', detail: 'probe' });
-      assert.equal(buildRegistry([probe(who, 'probe', { requestPrefix: 'compact-req-' })], []).kind, 'ok');
+      assert.equal(buildRegistry([probe(who, 'probe', { requestPrefix: prefixOf('compact-req-') })], []).kind, 'ok');
     });
 
     test('an exchange that does not declare the restart reason interrupted is refused: a restart answers every exchange with it', () => {
@@ -60,16 +60,16 @@ for (const raw of OWNER_NAMES) {
     });
 
     test('a derived answer longer than 80 characters is refused, unless the exchange truncates it', () => {
-      const longStage = { answerStages: ['x'.repeat(64)] };
+      const longStage = { answerStages: stagesOf(['x'.repeat(64)]) };
       assert.deepEqual(refused(buildRegistry([probe(who, 'probe', longStage)], [])), { reason: 'value-too-long', detail: 'probe' });
-      assert.equal(buildRegistry([probe(who, 'probe', { answerStages: ['x'.repeat(63)] })], []).kind, 'ok');
+      assert.equal(buildRegistry([probe(who, 'probe', { answerStages: stagesOf(['x'.repeat(63)]) })], []).kind, 'ok');
       assert.equal(buildRegistry([probe(who, 'probe', { ...longStage, truncatesAnswer: true })], []).kind, 'ok');
     });
 
     test('a registry whose own names exceed ten per pane is refused, and ten is accepted', () => {
       const fixed = names(Array.from({ length: 9 }, (_, at) => `fixed-${at}`));
       assert.equal(buildRegistry([probe(who, 'probe')], fixed).kind, 'ok');
-      const result = buildRegistry([probe(who, 'probe'), probe(who, 'other-x', { requestPrefix: 'other-req-' })], fixed);
+      const result = buildRegistry([probe(who, 'probe'), probe(who, 'other-x', { requestPrefix: prefixOf('other-req-') })], fixed);
       assert.deepEqual(refused(result), { reason: 'too-many-own-names', detail: '11 names, at most 10 per pane' });
     });
 
@@ -93,25 +93,25 @@ for (const raw of OWNER_NAMES) {
     });
 
     test('a request is serialized by its exchange descriptor', () => {
-      const exchange = probe(who, 'probe', { request: [{ kind: 'id', grammar: 'token-safe' }, { kind: 'word', name: 'tool', optional: false }] });
+      const exchange = probe(who, 'probe', { request: [{ kind: 'id', grammar: 'token-safe' }, { kind: 'word', name: fieldNameOf('tool'), optional: false }] });
       const id = unwrap(requestId('r_7', 'token-safe'));
-      assert.deepEqual(request(exchange, toolOf('alpha'), { id, tool: 'coordinator' }), { kind: 'ok', value: [{ name: 'probe-req-alpha', value: 'r_7:coordinator' }] });
+      assert.deepEqual(request(exchange, toolOf('alpha'), { id, tool: fieldOf('coordinator') }), { kind: 'ok', value: [{ name: 'probe-req-alpha', value: 'r_7:coordinator' }] });
     });
 
     test('a request prefix that is a prefix of another exchange\'s prefix is refused, so the longest-match rule is never needed', () => {
-      const result = buildRegistry([probe(who, 'probe'), probe(who, 'other-x', { requestPrefix: 'probe-req-deep-' })], []);
+      const result = buildRegistry([probe(who, 'probe'), probe(who, 'other-x', { requestPrefix: prefixOf('probe-req-deep-') })], []);
       assert.deepEqual(refused(result), { reason: 'prefix-overlap', detail: 'probe-req-' });
     });
 
     test('the wire names are the capability token, the failure prefix, and each exchange\'s request prefix, answer token and events', () => {
-      const registry = unwrap(buildRegistry([probe(who, 'probe', { events: ['probe-queued', 'probe-done'] })], []));
+      const registry = unwrap(buildRegistry([probe(who, 'probe', { events: eventsOf(['probe-queued', 'probe-done']) })], []));
       assert.deepEqual([...wireNames(registry)], [`${raw}-x`, 'failed-', 'probe-req-', `${raw}-probe`, 'probe-queued', 'probe-done']);
     });
   });
 }
 
 test('exchanges of two owners are refused in one registry', () => {
-  const result = buildRegistry([probe(ownerOf('tab-recap'), 'probe'), probe(ownerOf('herdr-probe'), 'other-x', { requestPrefix: 'other-req-' })], []);
+  const result = buildRegistry([probe(ownerOf('tab-recap'), 'probe'), probe(ownerOf('herdr-probe'), 'other-x', { requestPrefix: prefixOf('other-req-') })], []);
   assert.deepEqual(refused(result), { reason: 'mixed-owners', detail: 'other-x' });
 });
 
