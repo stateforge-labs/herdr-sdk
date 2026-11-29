@@ -117,7 +117,6 @@ const isNumber = (raw: unknown): raw is number => typeof raw === JsType.Number;
 const isWholeNumber = <T extends number>(raw: unknown, min: number, max: number): raw is T =>
   isNumber(raw) && Number.isInteger(raw) && raw >= min && raw <= max;
 
-const isAnyNumber = <T extends number>(raw: unknown): raw is T => isNumber(raw) && !Number.isNaN(raw);
 
 const isIdText = (raw: string): raw is IdText => !raw.includes(ID_SEPARATOR);
 
@@ -158,7 +157,7 @@ export const offeredName = (raw: unknown): Result<OfferedName, Refusal> =>
   isText<OfferedName>(raw) ? ok(raw) : refuse(RefusalWhy.BadGrammar, 'OfferedName');
 
 export const offeredVersion = (raw: unknown): Result<OfferedVersion, Refusal> =>
-  isAnyNumber<OfferedVersion>(raw) ? ok(raw) : refuse(RefusalWhy.BadGrammar, 'OfferedVersion');
+  isWholeNumber<OfferedVersion>(raw, 0, Number.MAX_VALUE) ? ok(raw) : refuse(RefusalWhy.BadGrammar, 'OfferedVersion');
 
 export const segmentIndex = (raw: number): Result<SegmentIndex, Refusal> =>
   isWholeNumber<SegmentIndex>(raw, 0, Number.MAX_SAFE_INTEGER) ? ok(raw) : refuse(RefusalWhy.BadGrammar, 'SegmentIndex');

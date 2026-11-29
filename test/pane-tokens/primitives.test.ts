@@ -107,6 +107,10 @@ test('the numeric brands take whole numbers in their range only', () => {
   assert.equal(offeredVersion(100).kind, 'ok');
   assert.equal(offeredVersion(Number.NaN).kind, 'err');
   assert.equal(offeredVersion('1').kind, 'err');
+  assert.equal(offeredVersion(-1).kind, 'err');
+  assert.equal(offeredVersion(1.5).kind, 'err');
+  assert.equal(offeredVersion(Number.POSITIVE_INFINITY).kind, 'err');
+  assert.equal(offeredVersion(0).kind, 'ok');
 });
 
 test('the text brands read a string whole and refuse anything else', () => {
