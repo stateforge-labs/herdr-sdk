@@ -5,6 +5,8 @@ versions follow semver, below 1.0.0 a minor may break.
 
 ## Unreleased
 
+## 0.6.0 - 2026-11-29
+
 ### Changed
 
 - `./pane-tokens`: the brands (`TokenName`, `Owner` and the rest) use the `./core` brand marker, so a consumer's `Brand` from `./core` and the pane-token brands are one type (HERDR-ADR-0023). This is a type-level break below 1.0: 0.5.0 keyed its brands with `__brand`. Wire bytes are unchanged.
@@ -84,7 +86,8 @@ First release on the public npm registry.
 
 Private releases.
 
-[Unreleased]: https://github.com/stateforge-labs/herdr-sdk/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/stateforge-labs/herdr-sdk/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/stateforge-labs/herdr-sdk/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/stateforge-labs/herdr-sdk/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/stateforge-labs/herdr-sdk/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/stateforge-labs/herdr-sdk/compare/v0.3.0...v0.3.1
