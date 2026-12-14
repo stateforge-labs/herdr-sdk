@@ -34,6 +34,7 @@ Run what CI runs before you open a merge request. CI is `.github/workflows/ci.ym
 | `bun run lint:layers` | the layer rules in `tools/rules/` |
 | `bun run test` | every test, against the in-process fake herdr (`pretest` builds `dist/` first) |
 | `bun run test:node` | the wire and connect tests under Node |
+| `bash ci/test-tag-release.sh` | release tag logic with a fake API and a temporary Git repository |
 | `bun run build` | compiles `dist/` (unbundled ESM and declarations) |
 | `bun run check:size` | builds, then enforces the size budget of each entry and the no-leak rule |
 | `bash ci/build.sh` | builds the tarball listing and fails if the skill, the API docs or the bins are missing, or if sources or tests are in it |
@@ -80,7 +81,7 @@ A release is a tag that equals the version in `package.json`.
 
 1. Set `version` in `package.json` and move the `Unreleased` entries in `CHANGELOG.md` under a new heading with the date. Add the compare link at the bottom.
 2. Run the checks above.
-3. Tag the commit `vX.Y.Z` (for example `v0.3.1`) and push the tag.
+3. Merge the release MR. On the resulting push to the default branch, the GitLab `release:tag` job creates `vX.Y.Z` at the commit that set the version in `package.json`. Configure `RELEASE_TOKEN` as a masked, protected CI variable with API access and permission to create the protected release tags.
 
 The tag starts two publish pipelines. Both stop when the tag and the version differ, and both skip a version their registry already holds:
 

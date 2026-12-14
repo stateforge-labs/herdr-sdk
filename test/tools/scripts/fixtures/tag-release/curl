@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+IFS= read -r header
+[ "$header" = "header = \"PRIVATE-TOKEN: $RELEASE_TOKEN\"" ]
+printf '%s\n' "$@" >> "$CURL_REQUESTS"
+
+IFS= read -r code < "$CURL_CODES"
+tail -n +2 "$CURL_CODES" > "$CURL_CODES.next"
+mv "$CURL_CODES.next" "$CURL_CODES"
+printf '%s' "$code"
