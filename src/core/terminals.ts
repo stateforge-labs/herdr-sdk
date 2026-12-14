@@ -1,13 +1,13 @@
-// Role: CoreTerminals, the typed reads of herdr-core: terminal.list, terminal.get and terminal.read; parseHcListing and parseHcScreen check their replies; lastLines trims a screen to its last lines.
-// Informs HERDR-ADR-0020 (the herdr-core client); ported from tab-recap's hc-core-fleet readScreen and parseHcListed.
+// HERDR-ADR-0020
 // terminal.read line semantics (from `hc read --help` and the hc binary): `lines` is the count of history lines above the screen; 0 is the visible screen only, not "all". `how` is screen, history or stitched. `complete` is false when part of what was asked may be missing. `why` says why only the screen was read: working, blocked or error.
-import { CoreText, HC_CALL_TIMEOUT, HC_GET_METHOD, HC_LINE_SEPARATOR, HC_LIST_METHOD, HC_READ_METHOD, HC_RPC_NOT_FOUND, HcField, HcReadField, OutcomeKind, ParseFailureKind, UnknownWhy } from './constants.ts';
+import { CoreText, HC_CALL_TIMEOUT, HC_GET_METHOD, HC_LINE_SEPARATOR, HC_LIST_METHOD, HC_READ_METHOD, HC_RPC_NOT_FOUND, HC_SEND_DELIVERY_MS, HC_SEND_METHOD, HC_WAIT_METHOD, HcField, HcReadField, OutcomeKind, ParseFailureKind, UnknownWhy } from './constants.ts';
 import { isUnknown, unknown } from './errors.ts';
-import type { ParseFailure, Unknown } from './errors.ts';
-import { err, isBoolean, isErr, isFields, isOk, must, ok, parseCount, parseText } from './kernel.ts';
+import type { HcSendFailure, ParseFailure, Unknown } from './errors.ts';
+import { err, isBoolean, isErr, isFields, isNumber, isOk, isString, must, ok, parseCount, parseText } from './kernel.ts';
 import type { Count, Duration, Result, Text } from './kernel.ts';
 import { CoreLink } from './link.ts';
-import type { HcCallResult } from './link.ts';
+import { sendAnswer, sendFailure, terminalRpcTimeout, waitAnswer } from './terminal-rpc.ts';
+import type { HcSendOptions, HcSent, HcWaitChildrenOptions, HcWaited, HcWaitOptions } from './terminal-rpc.ts';
 import type { HcAddress } from './terminal.ts';
 import { parseHcParams, parseHcPayload } from './wire.ts';
 import type { HcPayload } from './wire.ts';
@@ -88,15 +88,15 @@ function missing(answer: Unknown): Unknown {
 
 export class CoreTerminals {
   private readonly link: CoreLink;
-  private readonly timeout: Duration;
+  private readonly timeout: Duration | undefined;
 
-  constructor(link: CoreLink, timeout: Duration = HC_CALL_TIMEOUT) {
+  constructor(link: CoreLink, timeout?: Duration) {
     this.link = link;
     this.timeout = timeout;
   }
 
   async list(): Promise<HcListing | Unknown> {
-    const answer = await this.link.call(HC_LIST_METHOD, NO_PARAMS, this.timeout);
+    const answer = await this.link.call(HC_LIST_METHOD, NO_PARAMS, this.timeout ?? HC_CALL_TIMEOUT);
     if (isUnknown(answer)) {
       return answer;
     }
@@ -105,7 +105,7 @@ export class CoreTerminals {
   }
 
   async get(address: HcAddress): Promise<HcFetched | Unknown> {
-    const answer = await this.link.call(HC_GET_METHOD, must(parseHcParams({ [HcField.Terminal]: address })), this.timeout);
+    const answer = await this.link.call(HC_GET_METHOD, must(parseHcParams({ [HcField.Terminal]: address })), this.timeout ?? HC_CALL_TIMEOUT);
     if (isUnknown(answer)) {
       return missing(answer);
     }
@@ -114,11 +114,41 @@ export class CoreTerminals {
 
   async read(address: HcAddress, options: HcReadOptions = {}): Promise<HcScreen | Unknown> {
     const params = must(parseHcParams({ [HcReadField.Terminal]: address, [HcReadField.Lines]: options.history ?? ZERO }));
-    const answer = await this.link.call(HC_READ_METHOD, params, this.timeout);
+    const answer = await this.link.call(HC_READ_METHOD, params, this.timeout ?? HC_CALL_TIMEOUT);
     if (isUnknown(answer)) {
       return missing(answer);
     }
     const screen = parseHcScreen(answer.value);
     return isOk(screen) ? screen.value : unknown({ why: UnknownWhy.Unreadable, detail: CoreText.OddScreen });
+  }
+
+  async send(address: HcAddress, text: string, options: HcSendOptions = {}): Promise<HcSent | HcSendFailure | Unknown> {
+    const timeout = terminalRpcTimeout(options.timeout, options.wait === true, HC_SEND_DELIVERY_MS, this.timeout);
+    if (!isNumber(timeout)) {
+      return timeout;
+    }
+    const params = must(parseHcParams({
+      [HcField.Terminal]: address, [HcField.Text]: text, [HcField.If]: options.if,
+      [HcField.Wait]: options.wait, [HcField.Force]: options.force, [HcField.Timeout]: options.timeout,
+      [HcField.Caller]: options.caller,
+    }));
+    const answer = await this.link.call(HC_SEND_METHOD, params, timeout);
+    return isUnknown(answer) ? sendFailure(answer) : sendAnswer(answer.value);
+  }
+
+  wait(address: HcAddress, options?: HcWaitOptions): Promise<HcWaited | Unknown>;
+  wait(options: HcWaitChildrenOptions): Promise<HcWaited | Unknown>;
+  async wait(target: HcAddress | HcWaitChildrenOptions, options: HcWaitOptions = {}): Promise<HcWaited | Unknown> {
+    const request = isString(target) ? { ...options, terminal: target, children: undefined } : target;
+    const timeout = terminalRpcTimeout(request.timeout, true, 0, this.timeout);
+    if (!isNumber(timeout)) {
+      return timeout;
+    }
+    const params = must(parseHcParams({
+      [HcField.Terminal]: request.terminal, [HcField.Children]: request.children,
+      [HcField.Caller]: request.caller, [HcField.Output]: request.output, [HcField.Timeout]: request.timeout,
+    }));
+    const answer = await this.link.call(HC_WAIT_METHOD, params, timeout);
+    return isUnknown(answer) ? answer : waitAnswer(answer.value);
   }
 }

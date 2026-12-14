@@ -57,6 +57,8 @@ herdr-drift          # exit 0 clean, 1 drift, 2 usage, 3 herdr not found
 
 `herdr-drift` compares the committed schema with the herdr you have installed. When it reports drift, run `bun run capture` and `bun run gen`, review the diff, and update the tested herdr version in `package.json` (`herdr.testedWith`).
 
+The core baseline comes from `hc schema --json | jq . > schema/herdr-core.openrpc.json`. Run `herdr-drift --core` to compare it against the installed hc. The hc command prints the same OpenRPC schema as `rpc.discover` without connecting to the core.
+
 ## Repository layout
 
 One folder per product ([HERDR-ADR-0021](docs/decisions/HERDR-ADR-0021-one-folder-per-product.md)); the entry files at the top of `src/` are the published subpaths.

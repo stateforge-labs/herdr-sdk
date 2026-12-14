@@ -45,7 +45,7 @@ The package covers the whole herdr socket API (protocol 22, herdr 0.9.5: 102 met
 | `@stateforge-labs/herdr-sdk/effect` | `toTaggedError`, `EffectErrorTag` and the tagged error types, for mapping the Promise errors into an Effect program | none |
 | `@stateforge-labs/herdr-sdk/test-kit` | `createFakeHerdr()` (tests only) | none |
 | `@stateforge-labs/herdr-sdk/schema` | method table and parameter shapes of the generated API (what a generator, such as an MCP server, builds its tools from) | none |
-| `@stateforge-labs/herdr-sdk/core` | `CoreLink`, `CoreEvents`, `CoreRoster` (the live terminal table with typed deltas), `CoreTerminals` (typed `list`, `get`, `read`), `HcTerminal` and `parseHcTerminal`, the wire parsers and the socket path rule: a client of the herdr-core (`hc`) socket, standalone from the protocol-22 client | none |
+| `@stateforge-labs/herdr-sdk/core` | `CoreLink`, `CoreEvents`, `CoreRoster` (the live terminal table with typed deltas), `CoreTerminals` (typed `list`, `get`, `read`, `send`, `wait`), `CoreDocs`, `HcTerminal` and `parseHcTerminal`, the wire parsers and the socket path rule: a client of the herdr-core (`hc`) socket, standalone from the protocol-22 client | none |
 | `@stateforge-labs/herdr-sdk/core/test-kit` | `FakeHcCore`, `setupTest(t)`, `openWorld()` (tests only) | none |
 | `@stateforge-labs/herdr-sdk/drift` | `driftBetween`, `inventoryOf`, `exitCodeFor`: the library behind `herdr-drift`, for your own tooling | none |
 | `herdr-drift` (bin) | compare the committed schema with the installed herdr | none |
@@ -213,7 +213,7 @@ The method list limits what the client sends; it is not a sandbox. Detail: [docs
 
 ## 7. The herdr-core roster
 
-`@stateforge-labs/herdr-sdk/core` talks to the herdr-core (`hc`) socket, not the protocol-22 socket. `CoreRoster` folds the core feed into a table of `HcTerminal` (the live terminals that report an agent) and returns the typed deltas of each fold; `CoreTerminals` gives typed `list`, `get` and `read`, each settling as an answer or an `Unknown`.
+`@stateforge-labs/herdr-sdk/core` talks to the herdr-core (`hc`) socket, not the protocol-22 socket. `CoreRoster` folds the core feed into a table of `HcTerminal` (the live terminals that report an agent) and returns the typed deltas of each fold; `CoreTerminals` gives typed `list`, `get`, `read`, `send` and `wait`. Use `CoreDocs` for versioned JSON and `CoreEvents` filters to follow terminals, children, labels or document names.
 
 ```ts
 import { CoreEvents, CoreLink, CoreRoster, CoreTerminals, RosterChange, hcCoreSocketPath, isUnknown } from "@stateforge-labs/herdr-sdk/core"
@@ -264,22 +264,26 @@ npx -p @stateforge-labs/herdr-sdk herdr-skill print
 `herdr-drift` answers one question: does the schema the package was built from still match the herdr installed on this machine? It runs the `herdr` CLI (it never connects to the socket) and compares the protocol number, the herdr version, the methods, the result tags, the event kinds and the subscribable types. It also reports changed field shapes and methods without a result row.
 
 ```sh
-herdr-drift [--committed <dir>] [--herdr <bin>] [--json] [--help]
+herdr-drift [--committed <dir>] [--herdr <bin> | --core [--hc <bin>]] [--json] [--help]
 ```
+
+Run `herdr-drift --core` to compare the packaged herdr-core OpenRPC schema with `hc schema --json`. This checks the core version, methods and their parameters, results and errors, and referenced component schemas. Use `--hc <bin>` to select a specific hc binary.
 
 | Flag | Meaning |
 |---|---|
-| `--committed <dir>` | directory holding `herdr-api.schema.json` and `herdr-version.json` (default: the schema shipped in the package) |
+| `--committed <dir>` | directory holding the baseline schema files for the selected mode (default: the package schema directory) |
 | `--herdr <bin>` | the herdr binary to ask (default: `herdr` on `PATH`) |
+| `--core` | check the herdr-core OpenRPC baseline |
+| `--hc <bin>` | select core mode with this binary (default: `hc` on `PATH`) |
 | `--json` | print the report as JSON |
 | `--help` | print usage and exit 0 |
 
 | Exit code | Meaning |
 |---|---|
-| 0 | the copy matches the installed herdr |
-| 1 | the schema drifted; the report names what was added and removed |
+| 0 | the copy matches the installed schema |
+| 1 | the schema drifted and the report lists the differences |
 | 2 | misuse: an unknown flag or argument (usage goes to stderr) |
-| 3 | not covered: herdr is not on `PATH`, or its live schema cannot be read |
+| 3 | the schema could not be read or compared |
 
 ### herdr-skill
 

@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { must } from '../../src/core/kernel.ts';
 import { parseHcParams } from '../../src/core/wire.ts';
+import { parseHcAddress } from '../../src/core/terminal.ts';
 import { duration } from '../../src/core/kernel.ts';
 import { CoreEvents } from '../../src/core/events.ts';
 import type { CoreEventsTiming, HcCoreFeed } from '../../src/core/events.ts';
@@ -214,4 +215,27 @@ test('start after close opens nothing', async () => {
   } finally {
     await core.stop();
   }
+});
+
+test('typed subscription filters use wire keys, override raw keys and survive reconnect', async (t) => {
+  const core = await FakeHcCore.start();
+  t.after(() => core.stop());
+  const docs = ['routing*', 'state'];
+  const labels = { group: 'routing' };
+  const events = new CoreEvents({
+    path: core.path, timing: FAST,
+    terminal: must(parseHcAddress('remote/t1')), childrenOf: must(parseHcAddress('t2')),
+    labels, docs, filter: must(parseHcParams({ terminal: 't3', extension: true })),
+  });
+  t.after(() => events.close());
+  const iterator = events.feed[Symbol.asyncIterator]();
+  const params = { terminal: 'remote/t1', children_of: 't2', labels: { group: 'routing' }, docs: ['routing*', 'state'], extension: true };
+  events.start();
+  await expectKind(iterator, 'snapshot');
+  assert.deepEqual(core.seen.at(-1)?.params, params);
+  docs.push('changed');
+  labels.group = 'changed';
+  core.dropAll();
+  await expectKind(iterator, 'snapshot');
+  assert.deepEqual(core.seen.at(-1)?.params, params);
 });

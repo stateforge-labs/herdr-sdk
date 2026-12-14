@@ -4,7 +4,7 @@ import { createConnection } from 'node:net';
 import type { Socket } from 'node:net';
 import { parseCount, type Count } from './kernel.ts';
 import { byKind, isErr, isOk, must, type KindMap } from './kernel.ts';
-import type { Duration } from './kernel.ts';
+import { duration, type Duration } from './kernel.ts';
 import { parseText, type NonEmptyText, type Text } from './kernel.ts';
 import { isUnknown, unknown, type Unknown } from './errors.ts';
 import {
@@ -13,7 +13,7 @@ import {
 } from './constants.ts';
 import { Backoff } from './backoff.ts';
 import { HcCoreLines, encodeHcCoreRequest, parseHcCallId, parseHcCoreHello, parseHcCoreMessage, parseHcParams, parseWireChunk } from './wire.ts';
-import type { HcCallId, HcCoreHello, HcCoreMessage, HcParams, HcPayload, SocketPath } from './wire.ts';
+import type { HcCallId, HcCoreHello, HcCoreMessage, HcParams, HcPayload, SocketPath, WireLine } from './wire.ts';
 
 export interface HcAnswered {
   readonly kind: typeof OutcomeKind.Answer;
@@ -47,7 +47,7 @@ const none = (): null => null;
 const ANSWER_OF: KindMap<HcCoreMessage, HcCallResult | null> = {
   [HcKind.Reply]: (message) => ({ kind: OutcomeKind.Answer, value: message.result }),
   [HcKind.Odd]: () => unknown({ why: UnknownWhy.Unreadable, detail: CoreText.OddResult }),
-  [HcKind.Fault]: (message) => unknown({ why: UnknownWhy.Failed, code: message.code, detail: CoreText.Fault(message.reason, message.message) }),
+  [HcKind.Fault]: (message) => unknown({ why: UnknownWhy.Failed, code: message.code, reason: message.reason, detail: CoreText.Fault(message.reason, message.message) }),
   [HcKind.Event]: none,
   [HcKind.Heartbeat]: none,
   [HcKind.Missed]: none,
@@ -89,19 +89,20 @@ export class CoreLink {
 
   call(method: NonEmptyText, params: HcParams, timeout: Duration): Promise<HcCallResult> {
     return new Promise<HcCallResult>((resolve) => {
+      const deadline = performance.now() + timeout;
       const timer = setTimeout(() => { resolve(timedOut(timeout)); }, timeout);
       timer.unref();
-      void this.attempt(method, params, timeout).then((result) => {
+      void this.ready().then((down) => {
+        const remaining = deadline - performance.now();
+        if (remaining <= 0) {
+          return timedOut(timeout);
+        }
+        return down ?? this.request(method, params, duration(Math.ceil(remaining)), timeout);
+      }).then((result) => {
         clearTimeout(timer);
         resolve(result);
-        return result;
       });
     });
-  }
-
-  private async attempt(method: NonEmptyText, params: HcParams, timeout: Duration): Promise<HcCallResult> {
-    const down = await this.ready();
-    return down === null ? this.request(method, params, timeout) : down;
   }
 
   async close(): Promise<void> {
@@ -180,18 +181,24 @@ export class CoreLink {
     return null;
   }
 
-  private request(method: NonEmptyText, params: HcParams, timeout: Duration): Promise<HcCallResult> {
+  private request(method: NonEmptyText, params: HcParams, remaining: Duration, timeout: Duration = remaining): Promise<HcCallResult> {
     const socket = this.socket;
     if (socket === null || socket.destroyed) {
       return Promise.resolve(unreachable(CoreText.NoConnection));
     }
     this.issued = must(parseCount(this.issued + ONE));
     const id = must(parseHcCallId(this.issued));
+    let line: WireLine;
+    try {
+      line = encodeHcCoreRequest(id, method, params);
+    } catch {
+      return Promise.resolve(unknown({ why: UnknownWhy.Unreadable, detail: CoreText.EncodeFailed }));
+    }
     return new Promise<HcCallResult>((resolve) => {
-      const timer = setTimeout(() => { this.pending.delete(id); resolve(timedOut(timeout)); }, timeout);
+      const timer = setTimeout(() => { this.pending.delete(id); resolve(timedOut(timeout)); }, remaining);
       timer.unref();
       this.pending.set(id, (result) => { clearTimeout(timer); resolve(result); });
-      socket.write(encodeHcCoreRequest(id, method, params));
+      socket.write(line);
     });
   }
 

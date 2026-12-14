@@ -51,21 +51,31 @@ The `address` of a payload as an `HcAddress`, or `null` when the payload has non
 
 Re-exported from the value types: an integer above zero as a `PositiveCount`, otherwise an `out-of-range`, `not-an-integer` or `not-a-number` failure.
 
-## Reading a terminal
+## Terminal calls
 
-`CoreTerminals` makes the three herdr-core reads typed. Build it on a `CoreLink`; the optional second argument is the per-call timeout (`HC_CALL_TIMEOUT` by default). Each method settles as an answer or as an `Unknown`; none throws.
+`CoreTerminals` wraps terminal RPCs on a `CoreLink`. The optional second constructor argument overrides the client deadline in milliseconds. Reads use `HC_CALL_TIMEOUT` by default. Each method settles as an answer, a documented core refusal, or an `Unknown`.
 
 | Method | Core method | Core params | Answer |
 | --- | --- | --- | --- |
 | `list()` | `terminal.list` | none | `HcListing` |
 | `get(address)` | `terminal.get` | `terminal` | `HcFetched` |
 | `read(address, { history })` | `terminal.read` | `terminal`, `lines` | `HcScreen` |
+| `send(address, text, options)` | `terminal.send` | `terminal`, `text`, `if`, `wait`, `force`, `timeout`, `caller` | `HcSent` or `HcSendFailure` |
+| `wait(address, options)` or `wait({ children, terminal, caller, timeout })` | `terminal.wait` | `terminal`, `children`, `caller`, `timeout`, `output` | `HcWaited` |
 
 ### `CoreTerminals`
 
 - `list()`: `terminals` are the object rows as `HcPayload`, so `CoreRoster.load(listing.terminals)` takes them directly; `hiddenFinished` is the core's `hidden_finished` count, or `null`.
 - `get(address)`: `terminal` is the row the core answers with.
 - `read(address, options)`: `options.history` is the `Count` of history lines to read above the screen; without it the call sends `lines: 0`.
+
+### `send` and `wait`
+
+- `send` pastes `text` and submits it with Enter. `if` accepts `idle` or `working`. `force` allows sending while blocked. `wait: true` includes the outcome of the resulting turn. `HcSent` has `started`, `status`, `turn` and `wait`. `started`, `status` and `wait` are nullable.
+- A recognized send refusal has its own `kind` from `HcSendFailureKind`, such as `blocked`, `status_mismatch` or `finished`, with the RPC `code` and `detail`. Transport failures, unrecognized faults and unreadable replies settle as `Unknown`. Failed RPCs on `CoreLink` expose the core's `data.kind` as `why.reason`.
+- `wait(address, options)` waits for a terminal to stop working. `output` can wait for matching program output. The children form takes `children: 'all' | 'any'` and an optional `terminal`, which defaults to the caller on the core. `caller` identifies the terminal sending or waiting and lets the core associate a wait with a previous send.
+- `HcWaited` has `terminal`, `ended`, `reason`, `turn`, `status`, `from`, `exitCode`, `signal` and `children`. A `message` reason has `ended: false` and, when another terminal sent it, that terminal's address in `from`. A server check-in has `reason: 'timeout'`. `HcWaitReason` lists the known reason words.
+- `options.timeout` is the core check-in interval in seconds. The SDK's default client deadline includes that interval (assumed to be 180 seconds when omitted), the delivery window for sends, and an RPC allowance. Pass the second constructor argument if the core uses a longer configured interval. A client timeout settles as `Unknown` and cannot tell whether a send was delivered.
 
 ### `terminal.read` line semantics
 
@@ -104,6 +114,18 @@ Keeps the last `count` lines of `text` (split on `\n`) and returns `{ text, trun
 | `not-found` | `terminal.get` or `terminal.read` faults with `-32000` (`HC_RPC_NOT_FOUND`); `what` is the core's message |
 | `failed` | any other fault: `code` and `detail` are the core's |
 
+## Documents
+
+Use `new CoreDocs(link)` to read and write versioned JSON on a `CoreLink`. Both methods accept `{ on }` to select a remote machine.
+
+- `get(name, { on })` gives `{ kind: 'answer', value, version }`. An unwritten document has `value: null` and version 0.
+- `set(name, value, version, { on })` compares the supplied version and returns `{ kind: 'answer', version }` on success or `{ kind: 'conflict', detail }` when the version has moved. Read again before retrying a conflict. Writing `null` deletes the value and retains the new version.
+- Values are JSON scalars, arrays or objects up to 1 MiB in UTF-8. Versions are non-negative safe integers. Other failures settle as `Unknown`.
+
+## Subscription filters
+
+Pass `terminal`, `labels`, `childrenOf` and `docs` to `new CoreEvents({ path, ... })`. Labels require every named key and value to match. Document filters take exact names or prefixes ending in `*`. A document-only subscription gets an empty terminal snapshot. Pass a terminal as well to receive both its events and document changes. Typed options override corresponding keys in the existing raw `filter`.
+
 ## Constants
 
 - `HcLabel`: `Tab` is `herdr.tab`, `Workspace` is `herdr.space`.
@@ -115,7 +137,7 @@ Keeps the last `count` lines of `text` (split on `\n`) and returns `{ text, trun
 
 ## What a terminal row looks like
 
-The `event:created` data recorded from a real herdr-core (`src/core/test-kit/frames.ts`, masked) has these fields: `address`, `argv`, `cols`, `created_ms`, `cwd`, `exit_code`, `finished_ms`, `identity`, `keep`, `labels`, `name`, `notify`, `parent`, `pid`, `reason`, `reported`, `rm`, `rows`, `screen`, `signal`, `state`, `status`, `status_ms`, `template`, `title`, `turn`. A terminal with no agent has `labels: {}` and `status: null`, so it is not an `HcTerminal`. An agent terminal has `labels` with `herdr.tab` and `herdr.space`, and `status` with `app` and `state`.
+The `event:created` data recorded from a real herdr-core (`src/core/test-kit/frames.ts`, masked) has these fields: `address`, `argv`, `cols`, `created_ms`, `cwd`, `exit_code`, `finished_ms`, `identity`, `keep`, `labels`, `name`, `notify`, `parent`, `pid`, `reason`, `reported`, `rm`, `rows`, `screen`, `signal`, `state`, `status`, `status_ms`, `template`, `title`, `turn`. A terminal with no agent has `labels: {}` and `status: null`, so it is not an `HcTerminal`. An agent terminal reports `status.app` and `status.state`. Placement labels are present when the terminal belongs to an app tab or workspace.
 
 ## The roster
 

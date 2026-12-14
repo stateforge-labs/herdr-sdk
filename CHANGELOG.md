@@ -5,6 +5,11 @@ versions follow semver, below 1.0.0 a minor may break.
 
 ## Unreleased
 
+### Added
+
+- `./core`: typed terminal send and wait, including send refusals, child waits and message senders. `CoreDocs` provides versioned JSON reads and compare-and-set writes with a distinct conflict result. `CoreEvents` accepts typed terminal, label, child and document filters.
+- `herdr-drift --core`: compare the packaged OpenRPC schema with the installed hc, including method parameter, result and error changes.
+
 ### Fixed
 
 - `./core`: `CoreRoster` includes live agents started through plain `hc` or outside app tabs. `HcTerminal.tab` and `.workspace` each allow `null` when the corresponding label is missing or invalid.

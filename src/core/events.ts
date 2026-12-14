@@ -6,8 +6,9 @@ import { byKind, isErr, isOk, must, type KindMap } from './kernel.ts';
 import { AsyncQueue } from './kernel.ts';
 import { duration, type Duration } from './kernel.ts';
 import { Backoff } from './backoff.ts';
-import { FIRST_CALL_ID, HC_BACKOFF_BASE, HC_BACKOFF_CAP, HC_HEARTBEAT_EVERY, HC_HEARTBEAT_MISSES, HC_SUBSCRIBE_METHOD, EventsPhase, HcKind, Life, RetryPhase, SocketEvent, TimerHold } from './constants.ts';
+import { FIRST_CALL_ID, HC_BACKOFF_BASE, HC_BACKOFF_CAP, HC_HEARTBEAT_EVERY, HC_HEARTBEAT_MISSES, HC_SUBSCRIBE_METHOD, EventsPhase, HcField, HcKind, Life, RetryPhase, SocketEvent, TimerHold } from './constants.ts';
 import { HcCoreLines, encodeHcCoreRequest, parseHcCallId, parseHcCoreMessage, parseHcParams, parseHcSnapshot, parseWireChunk } from './wire.ts';
+import type { HcAddress } from './terminal.ts';
 import type { HcCoreMessage, HcEvent, HcHeartbeat, HcMissed, HcParams, HcPayload, HcSnapshot, SocketPath } from './wire.ts';
 
 export interface HcSnapshotFeed {
@@ -23,14 +24,20 @@ export interface CoreEventsTiming {
   readonly silence: Duration;
 }
 
-export interface CoreEventsParts {
+export interface CoreEventsFilters {
+  readonly terminal?: HcAddress;
+  readonly labels?: Readonly<Record<string, string>>;
+  readonly childrenOf?: HcAddress;
+  readonly docs?: readonly string[];
+}
+
+export interface CoreEventsParts extends CoreEventsFilters {
   readonly path: SocketPath;
   readonly filter?: HcParams;
   readonly timing?: CoreEventsTiming;
 }
 
 const SUBSCRIBE_ID = must(parseHcCallId(FIRST_CALL_ID));
-const NO_FILTER: HcParams = must(parseHcParams({}));
 const DEFAULT_TIMING: CoreEventsTiming = {
   backoffBase: HC_BACKOFF_BASE,
   backoffCap: HC_BACKOFF_CAP,
@@ -50,7 +57,14 @@ export class CoreEvents {
 
   constructor(parts: CoreEventsParts) {
     this.path = parts.path;
-    this.filter = parts.filter ?? NO_FILTER;
+    const { filter, terminal, labels, childrenOf, docs } = parts;
+    this.filter = must(parseHcParams({
+      ...filter,
+      ...(terminal === undefined ? {} : { [HcField.Terminal]: terminal }),
+      ...(labels === undefined ? {} : { [HcField.Labels]: { ...labels } }),
+      ...(childrenOf === undefined ? {} : { [HcField.ChildrenOf]: childrenOf }),
+      ...(docs === undefined ? {} : { [HcField.Docs]: [...docs] }),
+    }));
     this.timing = parts.timing ?? DEFAULT_TIMING;
     this.backoff = new Backoff(this.timing, TimerHold.HoldsProcess);
   }

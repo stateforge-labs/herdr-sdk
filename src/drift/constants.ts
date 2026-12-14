@@ -61,10 +61,17 @@ export const HerdrCall = { TimeoutMs: 60_000 } as const;
 export const VERSION_PATTERN = /\d+\.\d+\.\d+/;
 
 export const DEFAULT_HERDR_BIN = 'herdr';
+export const DEFAULT_HC_BIN = 'hc';
+export const CORE_SCHEMA_FILE = 'herdr-core.openrpc.json';
+export const HC_SCHEMA_COMMAND = ['schema', '--json'] as const;
+export const OpenRpcField = { Schema: 'schema' } as const;
+export const OpenRpcParamStructure = { ByName: 'by-name' } as const;
 
 export const ArgFlag = {
   Committed: '--committed',
   Herdr: '--herdr',
+  Core: '--core',
+  Hc: '--hc',
   Json: '--json',
   Help: '--help',
 } as const;

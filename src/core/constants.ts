@@ -15,6 +15,10 @@ export const HC_SUBSCRIBE_METHOD = 'events.subscribe' as NonEmptyText;
 export const HC_LIST_METHOD = 'terminal.list' as NonEmptyText;
 export const HC_GET_METHOD = 'terminal.get' as NonEmptyText;
 export const HC_READ_METHOD = 'terminal.read' as NonEmptyText;
+export const HC_SEND_METHOD = 'terminal.send' as NonEmptyText;
+export const HC_WAIT_METHOD = 'terminal.wait' as NonEmptyText;
+export const HC_DOC_GET_METHOD = 'doc.get' as NonEmptyText;
+export const HC_DOC_SET_METHOD = 'doc.set' as NonEmptyText;
 // The JSON-RPC code of a fault for a row the core does not hold (the recorded frame error:-32000:not_found).
 export const HC_RPC_NOT_FOUND = -32000;
 export const HC_HELLO_TIMEOUT = 5000 as Duration;
@@ -24,6 +28,11 @@ export const HC_BACKOFF_MAX_DOUBLINGS = 20;
 export const HC_HEARTBEAT_EVERY = 15_000 as Duration;
 export const HC_HEARTBEAT_MISSES = 2 as Count;
 export const HC_CALL_TIMEOUT = 10_000 as Duration;
+export const HC_DEFAULT_WAIT_SECONDS = 180;
+export const HC_SEND_DELIVERY_MS = 65_000;
+export const MILLISECONDS_PER_SECOND = 1_000;
+export const MAX_TIMER_MS = 2_147_483_647;
+export const HC_DOC_MAX_BYTES = 1_048_576;
 export const HC_LINE_CAP = 33_554_432 as Count;
 export const HC_JSONRPC_VERSION = '2.0';
 export const HC_LINE_SEPARATOR = '\n';
@@ -42,6 +51,12 @@ export const CoreText = {
   OddResult: 'a result that is not an object' as Text,
   OddListing: 'terminal.list answered with an unexpected shape' as Text,
   OddScreen: 'terminal.read answered with no text' as Text,
+  OddSend: 'terminal.send answered with an unexpected shape',
+  OddWait: 'terminal.wait answered with an unexpected shape',
+  OddDoc: 'the document reply has an unexpected shape',
+  InvalidDoc: 'document value must be JSON and at most 1 MiB, and its version must be a non-negative safe integer',
+  InvalidWaitTimeout: 'timeout must be a finite, non-negative duration in seconds supported by the client timer',
+  EncodeFailed: 'the request could not be encoded as JSON',
   Generation: (generation: Count): Text => `generation ${generation}` as Text,
   Fault: (reason: Text, message: Text): Text => `${reason}: ${message}` as Text,
   Invariant: (detail: string): string => `a load-time constant was refused: ${detail}`,
@@ -119,7 +134,62 @@ export const HcField = {
   Data: 'data',
   Kind: 'kind',
   Type: 'type',
+  Labels: 'labels',
+  ChildrenOf: 'children_of',
+  Docs: 'docs',
+  Caller: 'caller',
+  Text: 'text',
+  If: 'if',
+  Wait: 'wait',
+  Force: 'force',
+  Timeout: 'timeout',
+  Children: 'children',
+  Output: 'output',
+  Started: 'started',
+  Turn: 'turn',
+  Ended: 'ended',
+  Reason: 'reason',
+  Status: 'status',
+  From: 'from',
+  ExitCode: 'exit_code',
+  Signal: 'signal',
+  Name: 'name',
+  On: 'on',
+  Value: 'value',
 } as const;
+
+export const HcSendCondition = { Idle: 'idle', Working: 'working' } as const;
+export type HcSendCondition = (typeof HcSendCondition)[keyof typeof HcSendCondition];
+
+export const HcWaitChildren = { Any: 'any', All: 'all' } as const;
+export type HcWaitChildren = (typeof HcWaitChildren)[keyof typeof HcWaitChildren];
+
+export const HcWaitReason = {
+  Status: 'status',
+  Exit: 'exit',
+  Output: 'output',
+  Timeout: 'timeout',
+  NotStarted: 'not_started',
+  Children: 'children',
+  Message: 'message',
+  Running: 'running',
+} as const;
+export type HcWaitReason = (typeof HcWaitReason)[keyof typeof HcWaitReason];
+
+export const HcSendFailureKind = {
+  NotFound: 'not_found',
+  MachineUnknown: 'machine_unknown',
+  Finished: 'finished',
+  Unavailable: 'unavailable',
+  Blocked: 'blocked',
+  StatusMismatch: 'status_mismatch',
+  InvalidParams: 'invalid_params',
+  Config: 'config',
+  Cancelled: 'cancelled',
+} as const;
+export type HcSendFailureKind = (typeof HcSendFailureKind)[keyof typeof HcSendFailureKind];
+
+export const HcDocConflictKind = 'conflict';
 
 export const LinkState = { Idle: 'idle', Connecting: 'connecting', Ready: 'ready', Backoff: 'backoff', Closed: 'closed' } as const;
 
