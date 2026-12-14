@@ -1,7 +1,7 @@
 // HERDR-ADR-0019
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -9,6 +9,7 @@ import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const script = fileURLToPath(new URL('../../../ci/tag-release.sh', import.meta.url));
+const common = fileURLToPath(new URL('../../../ci/lib/common.sh', import.meta.url));
 const curl = fileURLToPath(new URL('./fixtures/tag-release/curl', import.meta.url));
 const apiUrl = 'https://example.com/api/v4';
 const tagsUrl = `${apiUrl}/projects/42/repository/tags`;
@@ -18,6 +19,8 @@ const credential = 'fixture-credential';
 function fixture(t: TestContext, release = true) {
   const cwd = mkdtempSync(join(tmpdir(), 'herdr-sdk-tag-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  mkdirSync(join(cwd, 'ci', 'lib'), { recursive: true });
+  copyFileSync(common, join(cwd, 'ci', 'lib', 'common.sh'));
   const git = (...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
   git('init', '-q');
   git('config', 'user.name', 'Release Test');

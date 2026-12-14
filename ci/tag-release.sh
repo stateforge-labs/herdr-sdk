@@ -2,8 +2,7 @@
 # HERDR-ADR-0019
 set +x
 set -euo pipefail
-# shellcheck source=ci/lib/common.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+. ci/lib/common.sh
 
 require_cmd node
 version="$(node -p "require('./package.json').version")"
