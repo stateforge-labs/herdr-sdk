@@ -1,5 +1,5 @@
 // Role: the typed terminal row of the herdr-core wire: HcTerminal and its parsers.
-// Informs HERDR-ADR-0020 (the herdr-core client); ported from tab-recap's hc-terminal.ts. A row is a live terminal that reports an agent.
+// HERDR-ADR-0020
 import { HcLabel, HcTerminalField, HcTerminalState, ParseFailureKind } from './constants.ts';
 import type { ParseFailure } from './errors.ts';
 import { brand, err, isFields, isOk, ok, parseNonEmptyText, parsePositiveCount, parseText } from './kernel.ts';
