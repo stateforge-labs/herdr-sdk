@@ -5,6 +5,8 @@ versions follow semver, below 1.0.0 a minor may break.
 
 ## Unreleased
 
+## 0.7.0 - 2026-12-14
+
 ### Added
 
 - `./core`: typed terminal send and wait, including send refusals, child waits and message senders. `CoreDocs` provides versioned JSON reads and compare-and-set writes with a distinct conflict result. `CoreEvents` accepts typed terminal, label, child and document filters.
@@ -95,7 +97,8 @@ First release on the public npm registry.
 
 Private releases.
 
-[Unreleased]: https://github.com/stateforge-labs/herdr-sdk/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/stateforge-labs/herdr-sdk/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/stateforge-labs/herdr-sdk/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/stateforge-labs/herdr-sdk/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/stateforge-labs/herdr-sdk/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/stateforge-labs/herdr-sdk/compare/v0.3.1...v0.4.0
