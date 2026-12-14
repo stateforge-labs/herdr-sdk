@@ -23,11 +23,11 @@ function failureOf(row: unknown): string {
   return parsed.error.kind;
 }
 
-test('a terminal that reports an agent under a labelled tab is a terminal; a shell, a finished one and an unlabelled one are not', () => {
+test('live terminals that report agents parse with or without labels', () => {
   assert.equal(parseHcTerminal(agent()).kind, 'ok');
   assert.equal(parseHcTerminal(shellTerminal('t2')).kind, 'err');
   assert.equal(parseHcTerminal(agent({ state: 'finished' })).kind, 'err');
-  assert.equal(parseHcTerminal(agent({ labels: {} })).kind, 'err');
+  assert.equal(parseHcTerminal(agent({ labels: {} })).kind, 'ok');
 });
 
 test('the cwd is the foreground one, else the terminal one; the pid comes from the foreground', () => {
@@ -55,11 +55,20 @@ test('a non-object row is not a row; an array is an object with no fields, so it
   assert.equal(failureOf([]), ParseFailureKind.Empty);
 });
 
-test('an empty address, an empty label or a missing app is not a terminal', () => {
+test('an empty address, a missing app or a missing status state is not a terminal', () => {
   assert.equal(failureOf(agent({ address: '' })), ParseFailureKind.Empty);
-  assert.equal(failureOf(agent({ labels: { 'herdr.tab': '', 'herdr.space': 'sp1' } })), ParseFailureKind.Empty);
-  assert.equal(failureOf(agent({ labels: { 'herdr.tab': 'tb1', 'herdr.space': '' } })), ParseFailureKind.Empty);
   assert.equal(failureOf(agent({ status: { state: 'working' } })), ParseFailureKind.Empty);
+  assert.equal(failureOf(agent({ status: { app: 'claude-code' } })), ParseFailureKind.Empty);
+});
+
+test('placement fields resolve independently and invalid labels are null', () => {
+  const workspaceOnly = terminalOf(agent({ labels: { 'herdr.tab': '', 'herdr.space': 'sp1' } }));
+  assert.equal(workspaceOnly.tab, null);
+  assert.equal(workspaceOnly.workspace, 'sp1');
+  const tabOnly = terminalOf(agent({ labels: { 'herdr.tab': 'tb1', 'herdr.space': 42 } }));
+  assert.equal(tabOnly.tab, 'tb1');
+  assert.equal(tabOnly.workspace, null);
+  assert.equal(terminalOf(agent({ labels: undefined })).tab, null);
 });
 
 test('a state other than live is not a terminal, whatever its value', () => {

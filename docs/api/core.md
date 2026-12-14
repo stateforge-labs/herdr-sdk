@@ -4,15 +4,15 @@ This reference is written by hand. The generated references are `methods.md` and
 
 ## Terminals
 
-A terminal is a row of the herdr-core `terminal.list` and `events` payloads. `HcTerminal` is the typed form of the rows that matter to an agent view: a live terminal that reports an agent under a labelled tab. A shell, a finished terminal and a terminal without the tab or workspace label are not an `HcTerminal`.
+A terminal is a row of the herdr-core `terminal.list` and `events` payloads. `HcTerminal` is the typed form of the rows that matter to an agent view: a live terminal that reports an agent. This includes agents started through plain `hc` and agents outside an app tab.
 
 ### `HcTerminal`
 
 | Field | Type | Source in the row |
 | --- | --- | --- |
 | `address` | `HcAddress` | `address` |
-| `tab` | `NonEmptyText` | `labels["herdr.tab"]` |
-| `workspace` | `NonEmptyText` | `labels["herdr.space"]` |
+| `tab` | `NonEmptyText \| null` | `labels["herdr.tab"]` |
+| `workspace` | `NonEmptyText \| null` | `labels["herdr.space"]` |
 | `app` | `NonEmptyText` | `status.app` |
 | `status` | `NonEmptyText` | `status.state`, the agent's own state (`working`, `idle`, ...) |
 | `pid` | `PositiveCount \| null` | `foreground.pid` |
@@ -28,15 +28,14 @@ Returns `ok(HcTerminal)` only when all of these hold:
 - the row is an object (`not-a-row` otherwise);
 - `state` is `live` (any other value gives `empty`);
 - `address` is non-empty text;
-- `labels["herdr.tab"]` and `labels["herdr.space"]` are non-empty text;
 - `status.app` and `status.state` are non-empty text.
 
-Every other row gives `err({ kind: "empty" })`. A pid that is not a positive integer, a foreground that is not an object and a title that is not text are not errors: they give `null`.
+Each placement field is `null` when its label is missing or invalid. Every other row gives `err({ kind: "empty" })`. A pid that is not a positive integer, a foreground that is not an object and a title that is not text are not errors: they give `null`.
 
 ### Field parsers
 
 - `parseHcAddress(input)`: non-empty text as an `HcAddress`.
-- `parseHcPlacement(labels)`: the tab and workspace of a `labels` object.
+- `parseHcPlacement(labels)`: the tab and workspace of a `labels` object when both labels are non-empty.
 - `parseHcReport(status)`: the app and the agent state of a `status` object.
 - `parseHcForeground(row)`: the pid and cwd of a row. Never `empty`; `not-a-row` only for a non-object.
 

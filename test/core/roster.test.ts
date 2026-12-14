@@ -56,6 +56,26 @@ test('load seeds the table with agents only, while addresses() also lists the li
   assert.equal(roster.seq, null);
 });
 
+test('load and fold keep agents started through hc and agents outside a tab', () => {
+  const roster = loaded(agent('t1', 'working', {}), agent('t2', 'idle', { 'herdr.space': 'sp1' }));
+  assert.equal(roster.get(addr('t1'))?.tab, null);
+  assert.equal(roster.get(addr('t1'))?.workspace, null);
+  assert.equal(roster.get(addr('t2'))?.tab, null);
+  assert.equal(roster.get(addr('t2'))?.workspace, 'sp1');
+
+  const idle = onlyDelta(roster.fold(eventOf(10, 't1', 'status', { status: { app: 'claude-code', state: 'idle' } })));
+  assert.equal(idle.kind, 'changed');
+  assert.equal(idle.terminal.status, 'idle');
+
+  const created = onlyDelta(roster.fold(eventOf(11, 't3', 'created', agent('t3', 'idle', {}))));
+  assert.equal(created.kind, 'added');
+  assert.equal(created.terminal.workspace, null);
+
+  const placement = onlyDelta(roster.fold(eventOf(12, 't2', 'labels', { labels: {} })));
+  assert.equal(placement.kind, 'changed');
+  assert.equal(placement.terminal.workspace, null);
+});
+
 test('load reports every row as added against an empty table, and a second load diffs against the first', () => {
   const roster = new CoreRoster();
   assert.deepEqual(kindsOf(roster.load([row(agent('t1', 'working'))])), ['added']);

@@ -1,5 +1,5 @@
 // Role: the typed terminal row of the herdr-core wire: HcTerminal and its parsers.
-// Informs HERDR-ADR-0020 (the herdr-core client); ported from tab-recap's hc-terminal.ts. A row is a live terminal that reports an agent under a labelled tab.
+// Informs HERDR-ADR-0020 (the herdr-core client); ported from tab-recap's hc-terminal.ts. A row is a live terminal that reports an agent.
 import { HcLabel, HcTerminalField, HcTerminalState, ParseFailureKind } from './constants.ts';
 import type { ParseFailure } from './errors.ts';
 import { brand, err, isFields, isOk, ok, parseNonEmptyText, parsePositiveCount, parseText } from './kernel.ts';
@@ -23,7 +23,9 @@ export interface HcForeground {
   readonly cwd: NonEmptyText | null;
 }
 
-export interface HcTerminal extends HcPlacement, HcReport, HcForeground {
+export interface HcTerminal extends HcReport, HcForeground {
+  readonly tab: NonEmptyText | null;
+  readonly workspace: NonEmptyText | null;
   readonly address: HcAddress;
   readonly title: Text | null;
 }
@@ -41,10 +43,16 @@ export function parseHcAddress(input: unknown): Result<HcAddress, ParseFailure> 
   return isOk(text) ? ok(brand<string, 'HcAddress'>(text.value)) : text;
 }
 
+function placementOf(labels: unknown): { readonly tab: NonEmptyText | null; readonly workspace: NonEmptyText | null } {
+  return {
+    tab: orNull(parseNonEmptyText(fieldOf(labels, HcLabel.Tab))),
+    workspace: orNull(parseNonEmptyText(fieldOf(labels, HcLabel.Workspace))),
+  };
+}
+
 export function parseHcPlacement(labels: unknown): Result<HcPlacement, ParseFailure> {
-  const tab = parseNonEmptyText(fieldOf(labels, HcLabel.Tab));
-  const workspace = parseNonEmptyText(fieldOf(labels, HcLabel.Workspace));
-  return isOk(tab) && isOk(workspace) ? ok({ tab: tab.value, workspace: workspace.value }) : err({ kind: ParseFailureKind.Empty });
+  const { tab, workspace } = placementOf(labels);
+  return tab !== null && workspace !== null ? ok({ tab, workspace }) : err({ kind: ParseFailureKind.Empty });
 }
 
 export function parseHcReport(status: unknown): Result<HcReport, ParseFailure> {
@@ -70,14 +78,13 @@ export function parseHcTerminal(row: unknown): Result<HcTerminal, ParseFailure> 
     return err({ kind: ParseFailureKind.NotARow });
   }
   const address = parseHcAddress(row[HcTerminalField.Address]);
-  const placement = parseHcPlacement(row[HcTerminalField.Labels]);
   const report = parseHcReport(row[HcTerminalField.Status]);
-  if (row[HcTerminalField.State] !== HcTerminalState.Live || !isOk(address) || !isOk(placement) || !isOk(report)) {
+  if (row[HcTerminalField.State] !== HcTerminalState.Live || !isOk(address) || !isOk(report)) {
     return err({ kind: ParseFailureKind.Empty });
   }
   return ok({
     address: address.value,
-    ...placement.value,
+    ...placementOf(row[HcTerminalField.Labels]),
     ...report.value,
     ...foregroundOf(row),
     title: orNull(parseText(row[HcTerminalField.Title])),

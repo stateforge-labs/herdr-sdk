@@ -5,6 +5,10 @@ versions follow semver, below 1.0.0 a minor may break.
 
 ## Unreleased
 
+### Fixed
+
+- `./core`: `CoreRoster` includes live agents started through plain `hc` or outside app tabs. `HcTerminal.tab` and `.workspace` each allow `null` when the corresponding label is missing or invalid.
+
 ## 0.6.0 - 2026-11-29
 
 ### Changed
