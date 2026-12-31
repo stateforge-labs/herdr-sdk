@@ -133,4 +133,9 @@ test('AppClient surfaces command errors, malformed JSON and runner failures as A
   const runnerErr = await throwClient.status();
   assert.ok(isAppFailure(runnerErr) && runnerErr.kind === AppFailureKind.RunnerFailed);
   assert.match(runnerErr.detail, /ENOENT/);
+
+  const cyclic: Record<string, unknown> = {};
+  cyclic.self = cyclic;
+  const cyclicRes = await errClient.do('tab.new', { props: cyclic });
+  assert.ok(isAppFailure(cyclicRes) && cyclicRes.kind === AppFailureKind.InvalidArgs);
 });

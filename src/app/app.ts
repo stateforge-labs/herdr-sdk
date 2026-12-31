@@ -158,17 +158,21 @@ function validPathArg(value: string): boolean {
   return value.length > 0 && !value.startsWith(LEADING_DASH) && !CONTROL_PATTERN.test(value);
 }
 
-function hasNullByte(value: unknown): boolean {
+function hasNullByte(value: unknown, seen: WeakSet<object> = new WeakSet()): boolean {
   if (isString(value)) {
     return value.includes('\0');
   }
+  if (!Array.isArray(value) && !isRow(value)) {
+    return false;
+  }
+  if (seen.has(value)) {
+    return false;
+  }
+  seen.add(value);
   if (Array.isArray(value)) {
-    return value.some(hasNullByte);
+    return value.some((item) => hasNullByte(item, seen));
   }
-  if (isRow(value)) {
-    return Object.entries(value).some(([k, v]) => k.includes('\0') || hasNullByte(v));
-  }
-  return false;
+  return Object.entries(value).some(([k, v]) => k.includes('\0') || hasNullByte(v, seen));
 }
 
 function sanitizeArgs(command: string, raw: AppCommandArgs | undefined, options: AppDoOptions): Result<Record<string, unknown>, AppFailure> {

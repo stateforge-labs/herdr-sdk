@@ -71,6 +71,7 @@ export const CoreText = {
   HelloUnreadable: 'hello reply' as Text,
   OddResult: 'a result that is not an object' as Text,
   OddListing: 'terminal.list answered with an unexpected shape' as Text,
+  OddTerminal: 'terminal reply answered with an unexpected shape' as Text,
   OddScreen: 'terminal.read answered with no text' as Text,
   OddSend: 'terminal.send answered with an unexpected shape',
   OddKeys: 'terminal.keys answered with an unexpected shape',

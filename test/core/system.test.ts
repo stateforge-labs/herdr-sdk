@@ -68,6 +68,16 @@ test('CoreTerminals covers run, kill, rm, keep, label, interrupt and put', async
   assert.equal((await terminals.label(target, { role: 'reviewer' })).kind, 'answer');
   assert.deepEqual(core.seen.at(-1)?.params, { terminal: target, labels: { role: 'reviewer' } });
 
+  for (const [method, invoke] of [
+    ['terminal.kill', () => terminals.kill(target)],
+    ['terminal.keep', () => terminals.keep(target, true)],
+    ['terminal.label', () => terminals.label(target, { role: 'reviewer' })],
+  ] as const) {
+    core.on(method, () => ({ bad: true }));
+    const odd = await invoke();
+    assert.ok(isUnknown(odd) && odd.why.why === 'unreadable');
+  }
+
   core.on('terminal.interrupt', () => ({ outcome: HcInterruptOutcome.Stopped, key: 'esc' }));
   assert.deepEqual(await terminals.interrupt(target, { timeout: 5 }), { kind: 'answer', outcome: 'stopped', key: 'esc' });
   assert.deepEqual(core.seen.at(-1)?.params, { terminal: target, timeout: 5 });

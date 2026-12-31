@@ -4,7 +4,7 @@ import {
   CoreText, HC_CALL_TIMEOUT, HC_DEFAULT_INTERRUPT_SECONDS, HC_GET_METHOD, HC_INTERRUPT_METHOD, HC_KEEP_METHOD,
   HC_KEYS_METHOD, HC_KILL_METHOD, HC_LABEL_METHOD, HC_LINE_SEPARATOR, HC_LIST_METHOD, HC_PUT_METHOD, HC_READ_METHOD, HC_RM_METHOD,
   HC_RPC_NOT_FOUND, HC_RUN_METHOD, HC_SEND_DELIVERY_MS, HC_SEND_METHOD, HC_WAIT_METHOD, HcField, HcReadField,
-  OutcomeKind, ParseFailureKind, UnknownWhy,
+  HcTerminalField, OutcomeKind, ParseFailureKind, UnknownWhy,
 } from './constants.ts';
 import { isUnknown, unknown } from './errors.ts';
 import type { HcCoreFailure, HcSendFailure, ParseFailure, Unknown } from './errors.ts';
@@ -16,6 +16,7 @@ import type {
   HcCallerOnlyOptions, HcInterruptOptions, HcInterrupted, HcKeysOptions, HcKeysSent, HcPut, HcRan, HcRemoved, HcRunOptions,
   HcSendOptions, HcSent, HcWaitChildrenOptions, HcWaited, HcWaitOptions,
 } from './terminal-rpc.ts';
+import { parseHcAddress } from './terminal.ts';
 import type { HcAddress } from './terminal.ts';
 import { parseHcParams, parseHcPayload } from './wire.ts';
 import type { HcPayload } from './wire.ts';
@@ -92,6 +93,19 @@ function missing(answer: Unknown): Unknown {
   return answer.why.why === UnknownWhy.Failed && answer.why.code === HC_RPC_NOT_FOUND
     ? unknown({ why: UnknownWhy.NotFound, what: answer.why.detail })
     : answer;
+}
+
+function terminalAnswer(value: unknown): HcFetched | Unknown {
+  if (isFields(value) && !Array.isArray(value)
+      && isOk(parseHcAddress(value[HcTerminalField.Address]))
+      && isFields(value[HcTerminalField.Labels]) && !Array.isArray(value[HcTerminalField.Labels])
+      && isOk(parseText(value[HcTerminalField.State]))) {
+    const payload = parseHcPayload(value);
+    if (isOk(payload)) {
+      return { kind: OutcomeKind.Answer, terminal: payload.value };
+    }
+  }
+  return unknown({ why: UnknownWhy.Unreadable, detail: CoreText.OddTerminal });
 }
 
 export class CoreTerminals {
@@ -189,7 +203,7 @@ export class CoreTerminals {
   async kill(address: HcAddress, options: HcCallerOnlyOptions = {}): Promise<HcFetched | HcCoreFailure | Unknown> {
     const params = must(parseHcParams({ [HcField.Terminal]: address, [HcField.Caller]: options.caller }));
     const answer = await this.link.call(HC_KILL_METHOD, params, this.timeout ?? HC_CALL_TIMEOUT);
-    return isUnknown(answer) ? coreFailure(answer) : { kind: OutcomeKind.Answer, terminal: answer.value };
+    return isUnknown(answer) ? coreFailure(answer) : terminalAnswer(answer.value);
   }
 
   async rm(address: HcAddress, options: HcCallerOnlyOptions = {}): Promise<HcRemoved | HcCoreFailure | Unknown> {
@@ -201,13 +215,13 @@ export class CoreTerminals {
   async keep(address: HcAddress, keep: boolean): Promise<HcFetched | HcCoreFailure | Unknown> {
     const params = must(parseHcParams({ [HcField.Terminal]: address, [HcField.Keep]: keep }));
     const answer = await this.link.call(HC_KEEP_METHOD, params, this.timeout ?? HC_CALL_TIMEOUT);
-    return isUnknown(answer) ? coreFailure(answer) : { kind: OutcomeKind.Answer, terminal: answer.value };
+    return isUnknown(answer) ? coreFailure(answer) : terminalAnswer(answer.value);
   }
 
   async label(address: HcAddress, labels: Readonly<Record<string, string>>): Promise<HcFetched | HcCoreFailure | Unknown> {
     const params = must(parseHcParams({ [HcField.Terminal]: address, [HcField.Labels]: labels }));
     const answer = await this.link.call(HC_LABEL_METHOD, params, this.timeout ?? HC_CALL_TIMEOUT);
-    return isUnknown(answer) ? coreFailure(answer) : { kind: OutcomeKind.Answer, terminal: answer.value };
+    return isUnknown(answer) ? coreFailure(answer) : terminalAnswer(answer.value);
   }
 
   async interrupt(address: HcAddress, options: HcInterruptOptions = {}): Promise<HcInterrupted | HcCoreFailure | Unknown> {
