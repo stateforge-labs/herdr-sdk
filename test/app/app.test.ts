@@ -138,4 +138,19 @@ test('AppClient surfaces command errors, malformed JSON and runner failures as A
   cyclic.self = cyclic;
   const cyclicRes = await errClient.do('tab.new', { props: cyclic });
   assert.ok(isAppFailure(cyclicRes) && cyclicRes.kind === AppFailureKind.InvalidArgs);
+
+  const mismatched = await errClient.do('tab.new', { direction: 'right' }, {
+    spec: { name: 'pane.split', args: [{ name: 'direction', required: true }] },
+  });
+  assert.ok(isAppFailure(mismatched) && mismatched.kind === AppFailureKind.InvalidArgs);
+
+  const fnArg = await errClient.do('pane.split', { direction: () => 'right' });
+  assert.ok(isAppFailure(fnArg) && fnArg.kind === AppFailureKind.InvalidArgs);
+
+  const nanArg = await errClient.do('pane.resize', { direction: 'right', px: Number.NaN });
+  assert.ok(isAppFailure(nanArg) && nanArg.kind === AppFailureKind.InvalidArgs);
+
+  const shared = { label: 'ok' };
+  const sharedRes = await errClient.do('tab.new', { props: { a: shared, b: shared } });
+  assert.ok(isAppFailure(sharedRes) && sharedRes.kind === AppFailureKind.CommandError);
 });

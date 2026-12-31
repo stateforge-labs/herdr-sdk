@@ -158,26 +158,43 @@ function validPathArg(value: string): boolean {
   return value.length > 0 && !value.startsWith(LEADING_DASH) && !CONTROL_PATTERN.test(value);
 }
 
-function hasNullByte(value: unknown, seen: WeakSet<object> = new WeakSet()): boolean {
+function isValidJsonArg(value: unknown, seen: WeakSet<object> = new WeakSet()): boolean {
+  if (value === null || isBoolean(value)) {
+    return true;
+  }
+  if (isNumber(value)) {
+    return Number.isFinite(value);
+  }
   if (isString(value)) {
-    return value.includes('\0');
+    return !value.includes('\0');
   }
-  if (!Array.isArray(value) && !isRow(value)) {
-    return false;
-  }
-  if (seen.has(value)) {
-    return false;
-  }
-  seen.add(value);
   if (Array.isArray(value)) {
-    return value.some((item) => hasNullByte(item, seen));
+    if (seen.has(value)) {
+      return false;
+    }
+    seen.add(value);
+    const valid = value.every((item) => isValidJsonArg(item, seen));
+    seen.delete(value);
+    return valid;
   }
-  return Object.entries(value).some(([k, v]) => k.includes('\0') || hasNullByte(v, seen));
+  if (isRow(value)) {
+    if (seen.has(value)) {
+      return false;
+    }
+    seen.add(value);
+    const valid = Object.entries(value).every(([k, v]) => !k.includes('\0') && isValidJsonArg(v, seen));
+    seen.delete(value);
+    return valid;
+  }
+  return false;
 }
 
 function sanitizeArgs(command: string, raw: AppCommandArgs | undefined, options: AppDoOptions): Result<Record<string, unknown>, AppFailure> {
   if (raw !== undefined && !isRow(raw)) {
     return err(fail(AppFailureKind.InvalidArgs, AppText.InvalidArgsObject));
+  }
+  if (options.spec !== undefined && options.spec.name !== command) {
+    return err(fail(AppFailureKind.InvalidArgs, AppText.InvalidCommand(options.spec.name)));
   }
   const clean: Record<string, unknown> = {};
   const entries = raw === undefined ? [] : Object.entries(raw);
@@ -196,7 +213,7 @@ function sanitizeArgs(command: string, raw: AppCommandArgs | undefined, options:
     if (APP_TARGET_ID_ARGS.includes(key) && value !== null && !isString(value)) {
       return err(fail(AppFailureKind.InvalidArgs, AppText.InvalidTargetId(key)));
     }
-    if (hasNullByte(value)) {
+    if (!isValidJsonArg(value)) {
       return err(fail(AppFailureKind.InvalidArgs, AppText.InvalidArgValue(key)));
     }
     clean[key] = value;
