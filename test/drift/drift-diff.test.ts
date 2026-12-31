@@ -1,5 +1,3 @@
-// Role: consolidated drift diff invariants for herdr (protocol 22) and herdr-core (OpenRPC): driftBetween, coreDriftBetween, inventoryOf, nameDiff, and stableText.
-// Informs HERDR-ADR-0009 (drift reports changed facets, field shapes, faults, and unmapped methods; wording changes are not drift).
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

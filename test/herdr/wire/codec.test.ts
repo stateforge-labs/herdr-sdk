@@ -1,5 +1,3 @@
-// Role: consolidated wire codec tests covering envelope helpers, NDJSON LineSplitter, and protocol policy.
-// Informs HERDR-ADR-0016 (W2 framing, W3 error envelope) and HERDR-ADR-0009 (protocol-tied versioning).
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ProtocolPolicy } from '../../../src/constants.ts';

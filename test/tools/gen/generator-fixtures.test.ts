@@ -1,5 +1,3 @@
-// Role: consolidated fixture-driven and committed-schema generator tests covering capabilities, result maps, defaults, docs, events, index parity, def merging, method tables, namespaces, names, nullable/notes, overrides, pattern maps, recursive layout, repeated defs, shapes, shared params, and tsType.
-// Informs HERDR-ADR-0002, HERDR-ADR-0005, HERDR-ADR-0007, HERDR-ADR-0008, and HERDR-ADR-0014.
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

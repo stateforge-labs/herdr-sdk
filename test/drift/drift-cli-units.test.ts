@@ -1,5 +1,3 @@
-// Role: consolidated drift CLI unit tests: parseArgs, exitCodeFor, outcomeOf/outcomeOrNotCovered, renderOutcome/renderJson, schema sources, and core CLI invocation.
-// Informs HERDR-ADR-0009 (exit codes 0/1/2/3; "could not look" is 3, never 0) and HERDR-ADR-0008 (fakes only).
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
