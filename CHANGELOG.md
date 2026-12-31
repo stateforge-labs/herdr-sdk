@@ -5,6 +5,13 @@ versions follow semver, below 1.0.0 a minor may break.
 
 ## Unreleased
 
+## 0.8.1 - 2026-12-31
+
+### Fixed
+
+- `./core`: validate `terminal.kill`, `terminal.keep`, and `terminal.label` replies and guard JSON argument validation against cyclic references.
+- `./app`: require `options.spec.name` to match the invoked command in `buildAppDoArgs`.
+
 ## 0.8.0 - 2026-12-31
 
 ### Added
@@ -104,7 +111,9 @@ First release on the public npm registry.
 
 Private releases.
 
-[Unreleased]: https://github.com/stateforge-labs/herdr-sdk/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/stateforge-labs/herdr-sdk/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/stateforge-labs/herdr-sdk/compare/v0.8.0...v0.8.1
+[0.8.0]: https://github.com/stateforge-labs/herdr-sdk/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/stateforge-labs/herdr-sdk/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/stateforge-labs/herdr-sdk/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/stateforge-labs/herdr-sdk/compare/v0.4.0...v0.5.0
