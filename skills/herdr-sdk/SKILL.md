@@ -5,7 +5,7 @@ description: Write TypeScript or JavaScript that talks to a running herdr server
 
 # @stateforge-labs/herdr-sdk
 
-Typed client for herdr's socket API. Zero runtime dependencies, Bun and Node 22.18+. Targets **@stateforge-labs/herdr-sdk 0.7.0 = herdr protocol 22 (herdr 0.9.5)**.
+Typed client for herdr's socket API. Zero runtime dependencies, Bun and Node 22.18+. Targets **@stateforge-labs/herdr-sdk 0.8.0 = herdr protocol 22 (herdr 0.9.5), herdr-core 0.1.23, herdr-app 0.1.21**.
 
 ## First: check the version
 
@@ -27,7 +27,8 @@ Do not trust memory of this API. Before writing code:
 | `@stateforge-labs/herdr-sdk/effect` | `toTaggedError()`, `EffectErrorTag`, `HerdrLayerOptions` and the tagged-error types | mapping herdr errors into Effect tagged errors | the Effect `Herdr` service and Layers (not shipped yet) |
 | `@stateforge-labs/herdr-sdk/test-kit` | `createFakeHerdr()` | in-process fake server for tests | production use |
 | `@stateforge-labs/herdr-sdk/schema` | method table, param shapes | tooling that reflects on the API | |
-| `@stateforge-labs/herdr-sdk/core` | `CoreLink`, `CoreEvents`, `CoreRoster` (folds the feed into a table with added/changed/removed deltas), `CoreTerminals` (typed list, get, read, send and wait), `CoreDocs` (versioned JSON), wire parsers, `hcCoreSocketPath()`, `HcTerminal`, `parseHcTerminal`, `HcEventType`, `Brand`, `brand`, `ok`, `err` | a client of the herdr-core (`hc`) socket: calls, the event feed with heartbeats, failures as `Unknown` values | the protocol-22 herdr socket |
+| `@stateforge-labs/herdr-sdk/core` | `CoreLink`, `CoreEvents`, `CoreRoster` (folds the feed into a table with added/changed/removed deltas), `CoreTerminals` (list, get, read, send, keys, wait, run, kill, rm, keep, label, interrupt, put), `CoreDocs` (versioned JSON), `CoreTemplates`, `CoreServer`, `CoreMachines`, `CoreFiles`, `coreFailure`, `HcCoreFailureKind`, wire parsers, `hcCoreSocketPath()`, `HcTerminal`, `parseHcTerminal`, `HcEventType`, `Brand`, `brand`, `ok`, `err` | a client of the herdr-core (`hc`) socket: calls, the event feed with heartbeats, failures as `Unknown` values | the protocol-22 herdr socket |
+| `@stateforge-labs/herdr-sdk/app` | `AppClient`, `buildAppDoArgs`, `buildAppShotArgs`, `buildAppCheckArgs`, `parseAppLs`, `parseAppStatus`, `parseAppCommands`, `parseAppDoReply`, `parseAppCheck`, `DEFAULT_DENIED_APP_COMMANDS`, `APP_TARGET_ID_ARGS`, `APP_REQUIRED_TARGET_ARG` | pure, zero-spawn typed adapter for the `herdr-app` CLI over an injected `AppRunner` | spawning processes directly |
 | `@stateforge-labs/herdr-sdk/core/test-kit` | `FakeHcCore`, `setupTest(t)`, `openWorld()` | a scripted fake herdr-core for tests | production use |
 | `@stateforge-labs/herdr-sdk/pane-tokens` | `owner()`, `defineExchange()`, `buildRegistry()`, `request()`, `take()`, `answer()`, `observe()`, `capabilityValue()`, `leaseBlocked()` | the pure pane-token grammar two plugins on one pane talk through; see `docs/api/pane-tokens.md` | any socket call |
 | `@stateforge-labs/herdr-sdk/typing` | `createTypingLease()`, `withTypingLease()`, `typedLine()`, `typeLine()`, `pluginPaneOpen()`, `clientPaneTokens()`, `clientPaneInput()` | the typing lease and typed lines over ports, bound to a `PluginClient`; see `docs/api/pane-tokens.md` | |

@@ -16,6 +16,7 @@ export const Layer = {
   Errors: 'errors',
   PaneTokens: 'pane-tokens',
   Typing: 'typing',
+  App: 'app',
   Entry: 'entry',
 } as const;
 
@@ -37,6 +38,7 @@ export const FOLDER_LAYERS: Readonly<Record<string, Layer>> = {
   'core/test-kit': Layer.CoreTestKit,
   'pane-tokens': Layer.PaneTokens,
   typing: Layer.Typing,
+  app: Layer.App,
 };
 
 // Single files under src/ that are not entries.
@@ -56,7 +58,7 @@ export const EntryFile = {
 
 // Every top-level file under src/ that is an entry: one per package.json "exports" subpath (a test checks the two agree).
 // Only these get the entry layer's right to import every layer; any other top-level file is an unknown layer and fails the gate.
-export const ENTRY_FILES: readonly string[] = ['index.ts', 'read-only.ts', 'admin.ts', 'effect.ts', 'schema.ts', 'drift.ts', 'test-kit.ts', 'core.ts', 'core-test-kit.ts', 'pane-tokens.ts', 'typing.ts'];
+export const ENTRY_FILES: readonly string[] = ['index.ts', 'read-only.ts', 'admin.ts', 'effect.ts', 'schema.ts', 'drift.ts', 'test-kit.ts', 'core.ts', 'core-test-kit.ts', 'pane-tokens.ts', 'typing.ts', 'app.ts'];
 
 export const PackageName = {
   Effect: 'effect',
@@ -80,6 +82,7 @@ export const ALLOWED_IMPORTS: Readonly<Record<Layer, readonly Layer[]>> = {
   [Layer.CoreTestKit]: [Layer.CoreTestKit, Layer.Core],
   [Layer.PaneTokens]: [Layer.PaneTokens, Layer.Core],
   [Layer.Typing]: [Layer.Typing, Layer.PaneTokens, Layer.Client, Layer.Errors, Layer.Generated],
+  [Layer.App]: [Layer.App, Layer.Core],
   [Layer.Entry]: ALL_LAYERS,
 };
 
@@ -105,6 +108,7 @@ export const PACKAGE_ALLOWED: Readonly<Record<Layer, readonly string[]>> = {
   [Layer.Errors]: [],
   [Layer.PaneTokens]: [],
   [Layer.Typing]: [],
+  [Layer.App]: [],
   [Layer.Entry]: [],
 };
 
@@ -114,7 +118,7 @@ export const ENTRY_PACKAGE_ALLOWED: Readonly<Record<string, readonly string[]>> 
 };
 
 // Layers that may not use node builtins at all.
-export const NODE_FORBIDDEN_LAYERS: readonly Layer[] = [Layer.Generated, Layer.Model, Layer.PaneTokens, Layer.Typing];
+export const NODE_FORBIDDEN_LAYERS: readonly Layer[] = [Layer.Generated, Layer.Model, Layer.PaneTokens, Layer.Typing, Layer.App];
 
 // Directories outside src/ that src/ code may never import (named in the violation reason).
 export const FORBIDDEN_TARGET_DIRS: readonly string[] = ['tools', 'test', 'examples', 'bin'];

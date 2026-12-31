@@ -124,6 +124,27 @@ Use `new CoreDocs(link)` to read and write versioned JSON on a `CoreLink`. Both 
 - `set(name, value, version, { on })` compares the supplied version and returns `{ kind: 'answer', version }` on success or `{ kind: 'conflict', detail }` when the version has moved. Read again before retrying a conflict. Writing `null` deletes the value and retains the new version.
 - Values are JSON scalars, arrays or objects up to 1 MiB in UTF-8. Versions are non-negative safe integers. Other failures settle as `Unknown`.
 
+## Lifecycle, templates, server, machines and files
+
+Additional `CoreTerminals` methods return `HcCoreFailure` (with `kind` from `HcCoreFailureKind`) or `Unknown` on failure:
+
+- `run(options)`: `terminal.run` -> `HcRan` (`terminal`, `wait`, `output`).
+- `kill(address, { caller })`: `terminal.kill` -> `HcFetched`.
+- `rm(address, { caller })`: `terminal.rm` -> `HcRemoved` (`removed`).
+- `keep(address, keep)`: `terminal.keep` -> `HcFetched`.
+- `label(address, labels)`: `terminal.label` -> `HcFetched`.
+- `interrupt(address, { timeout })`: `terminal.interrupt` -> `HcInterrupted` (`outcome`, `key`).
+- `put(address, name, data)`: `terminal.put` -> `HcPut` (`path`, `bytes`).
+
+Additional classes wrapping `CoreLink`:
+
+- `CoreTemplates`: `list()` (`templates.list` -> `HcTemplates`).
+- `CoreServer`: `status()` (`server.status` -> `HcServerStatus`).
+- `CoreMachines`: `list()` (`machine.list` -> `HcMachineList`), `exec(options)` (`machine.exec` -> `HcExecuted`), `add(options)` (`machine.add` -> `HcMachine`), `connect(machine)` (`machine.connect` -> `HcMachineConnected`), `rename(machine, newName)` (`machine.rename` -> `HcMachine`), `rm(machine)` (`machine.rm` -> `HcRemoved`).
+- `CoreFiles`: `read(path, options)` (`file.read` -> `HcFileRead`), `write(path, data, options)` (`file.write` -> `HcFileWritten`), `edit(path, edits, options)` (`file.edit` -> `HcFileWritten`).
+
+`coreFailure(answer)` maps recognized `HcCoreFailureKind` faults to `HcCoreFailure` and leaves other failures as `Unknown`.
+
 ## Subscription filters
 
 Pass `terminal`, `labels`, `childrenOf` and `docs` to `new CoreEvents({ path, ... })`. Labels require every named key and value to match. Document filters take exact names or prefixes ending in `*`. A document-only subscription gets an empty terminal snapshot. Pass a terminal as well to receive both its events and document changes. Typed options override corresponding keys in the existing raw `filter`.

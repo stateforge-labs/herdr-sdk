@@ -5,6 +5,13 @@ versions follow semver, below 1.0.0 a minor may break.
 
 ## Unreleased
 
+## 0.8.0 - 2026-12-31
+
+### Added
+
+- `./core`: typed `herdr-core` `0.1.23` RPC coverage for `terminal.run`, `terminal.kill`, `terminal.rm`, `terminal.keep`, `terminal.label`, `terminal.interrupt`, `terminal.put` on `CoreTerminals`, plus `CoreTemplates` (`templates.list`), `CoreServer` (`server.status`), `CoreMachines` (`machine.list`, `machine.exec`, `machine.add`, `machine.connect`, `machine.rename`, `machine.rm`), and `CoreFiles` (`file.read`, `file.write`, `file.edit`). Added `HcCoreFailureKind`, `HcCoreFailure`, and `coreFailure`.
+- `./app`: pure zero-spawn `herdr-app` CLI wrapper (`AppClient`, `buildAppDoArgs`, `buildAppShotArgs`, `buildAppCheckArgs`, `parseAppLs`, `parseAppStatus`, `parseAppCommands`, `parseAppDoReply`, `parseAppCheck`) over an injected `AppRunner` port, with JSON-object encoding, target-ID type checks, required target guards, default `focus: false` for `space.new`/`tab.new`, and `DEFAULT_DENIED_APP_COMMANDS`.
+
 ## 0.7.0 - 2026-12-14
 
 ### Added

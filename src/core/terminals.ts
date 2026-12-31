@@ -1,13 +1,21 @@
 // HERDR-ADR-0020
 // terminal.read line semantics (from `hc read --help` and the hc binary): `lines` is the count of history lines above the screen; 0 is the visible screen only, not "all". `how` is screen, history or stitched. `complete` is false when part of what was asked may be missing. `why` says why only the screen was read: working, blocked or error.
-import { CoreText, HC_CALL_TIMEOUT, HC_GET_METHOD, HC_KEYS_METHOD, HC_LINE_SEPARATOR, HC_LIST_METHOD, HC_READ_METHOD, HC_RPC_NOT_FOUND, HC_SEND_DELIVERY_MS, HC_SEND_METHOD, HC_WAIT_METHOD, HcField, HcReadField, OutcomeKind, ParseFailureKind, UnknownWhy } from './constants.ts';
+import {
+  CoreText, HC_CALL_TIMEOUT, HC_DEFAULT_INTERRUPT_SECONDS, HC_GET_METHOD, HC_INTERRUPT_METHOD, HC_KEEP_METHOD,
+  HC_KEYS_METHOD, HC_KILL_METHOD, HC_LABEL_METHOD, HC_LINE_SEPARATOR, HC_LIST_METHOD, HC_PUT_METHOD, HC_READ_METHOD, HC_RM_METHOD,
+  HC_RPC_NOT_FOUND, HC_RUN_METHOD, HC_SEND_DELIVERY_MS, HC_SEND_METHOD, HC_WAIT_METHOD, HcField, HcReadField,
+  OutcomeKind, ParseFailureKind, UnknownWhy,
+} from './constants.ts';
 import { isUnknown, unknown } from './errors.ts';
-import type { HcSendFailure, ParseFailure, Unknown } from './errors.ts';
+import type { HcCoreFailure, HcSendFailure, ParseFailure, Unknown } from './errors.ts';
 import { err, isBoolean, isErr, isFields, isNumber, isOk, isString, must, ok, parseCount, parseText } from './kernel.ts';
 import type { Count, Duration, Result, Text } from './kernel.ts';
 import { CoreLink } from './link.ts';
-import { keysAnswer, sendAnswer, sendFailure, terminalRpcTimeout, waitAnswer } from './terminal-rpc.ts';
-import type { HcKeysOptions, HcKeysSent, HcSendOptions, HcSent, HcWaitChildrenOptions, HcWaited, HcWaitOptions } from './terminal-rpc.ts';
+import { coreFailure, interruptAnswer, keysAnswer, putAnswer, removedAnswer, runAnswer, sendAnswer, sendFailure, terminalRpcTimeout, waitAnswer } from './terminal-rpc.ts';
+import type {
+  HcCallerOnlyOptions, HcInterruptOptions, HcInterrupted, HcKeysOptions, HcKeysSent, HcPut, HcRan, HcRemoved, HcRunOptions,
+  HcSendOptions, HcSent, HcWaitChildrenOptions, HcWaited, HcWaitOptions,
+} from './terminal-rpc.ts';
 import type { HcAddress } from './terminal.ts';
 import { parseHcParams, parseHcPayload } from './wire.ts';
 import type { HcPayload } from './wire.ts';
@@ -158,5 +166,63 @@ export class CoreTerminals {
     }));
     const answer = await this.link.call(HC_WAIT_METHOD, params, timeout);
     return isUnknown(answer) ? answer : waitAnswer(answer.value);
+  }
+
+  async run(options: HcRunOptions = {}): Promise<HcRan | HcCoreFailure | Unknown> {
+    const timeout = terminalRpcTimeout(options.timeout ?? undefined, options.wait === true, 0, this.timeout);
+    if (!isNumber(timeout)) {
+      return timeout;
+    }
+    const params = must(parseHcParams({
+      [HcField.Argv]: options.argv, [HcField.Line]: options.line, [HcField.Caller]: options.caller,
+      [HcField.Cwd]: options.cwd, [HcField.DieWithParent]: options.dieWithParent, [HcField.Display]: options.display,
+      [HcField.Env]: options.env, [HcField.Keep]: options.keep, [HcField.Labels]: options.labels,
+      [HcField.Name]: options.name, [HcField.NoNotify]: options.noNotify, [HcField.NoParent]: options.noParent,
+      [HcField.On]: options.on, [HcField.OutliveParent]: options.outliveParent, [HcField.Parent]: options.parent,
+      [HcField.Rm]: options.rm, [HcField.Size]: options.size, [HcField.Timeout]: options.timeout,
+      [HcField.Wait]: options.wait,
+    }));
+    const answer = await this.link.call(HC_RUN_METHOD, params, timeout);
+    return isUnknown(answer) ? coreFailure(answer) : runAnswer(answer.value);
+  }
+
+  async kill(address: HcAddress, options: HcCallerOnlyOptions = {}): Promise<HcFetched | HcCoreFailure | Unknown> {
+    const params = must(parseHcParams({ [HcField.Terminal]: address, [HcField.Caller]: options.caller }));
+    const answer = await this.link.call(HC_KILL_METHOD, params, this.timeout ?? HC_CALL_TIMEOUT);
+    return isUnknown(answer) ? coreFailure(answer) : { kind: OutcomeKind.Answer, terminal: answer.value };
+  }
+
+  async rm(address: HcAddress, options: HcCallerOnlyOptions = {}): Promise<HcRemoved | HcCoreFailure | Unknown> {
+    const params = must(parseHcParams({ [HcField.Terminal]: address, [HcField.Caller]: options.caller }));
+    const answer = await this.link.call(HC_RM_METHOD, params, this.timeout ?? HC_CALL_TIMEOUT);
+    return isUnknown(answer) ? coreFailure(answer) : removedAnswer(answer.value);
+  }
+
+  async keep(address: HcAddress, keep: boolean): Promise<HcFetched | HcCoreFailure | Unknown> {
+    const params = must(parseHcParams({ [HcField.Terminal]: address, [HcField.Keep]: keep }));
+    const answer = await this.link.call(HC_KEEP_METHOD, params, this.timeout ?? HC_CALL_TIMEOUT);
+    return isUnknown(answer) ? coreFailure(answer) : { kind: OutcomeKind.Answer, terminal: answer.value };
+  }
+
+  async label(address: HcAddress, labels: Readonly<Record<string, string>>): Promise<HcFetched | HcCoreFailure | Unknown> {
+    const params = must(parseHcParams({ [HcField.Terminal]: address, [HcField.Labels]: labels }));
+    const answer = await this.link.call(HC_LABEL_METHOD, params, this.timeout ?? HC_CALL_TIMEOUT);
+    return isUnknown(answer) ? coreFailure(answer) : { kind: OutcomeKind.Answer, terminal: answer.value };
+  }
+
+  async interrupt(address: HcAddress, options: HcInterruptOptions = {}): Promise<HcInterrupted | HcCoreFailure | Unknown> {
+    const timeout = terminalRpcTimeout(options.timeout ?? HC_DEFAULT_INTERRUPT_SECONDS, true, 0, this.timeout);
+    if (!isNumber(timeout)) {
+      return timeout;
+    }
+    const params = must(parseHcParams({ [HcField.Terminal]: address, [HcField.Timeout]: options.timeout }));
+    const answer = await this.link.call(HC_INTERRUPT_METHOD, params, timeout);
+    return isUnknown(answer) ? coreFailure(answer) : interruptAnswer(answer.value);
+  }
+
+  async put(address: HcAddress, name: string, data: string): Promise<HcPut | HcCoreFailure | Unknown> {
+    const params = must(parseHcParams({ [HcField.Terminal]: address, [HcField.Name]: name, [HcField.Data]: data }));
+    const answer = await this.link.call(HC_PUT_METHOD, params, this.timeout ?? HC_CALL_TIMEOUT);
+    return isUnknown(answer) ? coreFailure(answer) : putAnswer(answer.value);
   }
 }

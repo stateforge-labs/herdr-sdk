@@ -1,12 +1,14 @@
 // HERDR-ADR-0020
-import { CoreText, HC_CALL_TIMEOUT, HC_DEFAULT_WAIT_SECONDS, HcField, HcSendFailureKind, MAX_TIMER_MS, MILLISECONDS_PER_SECOND, OutcomeKind, UnknownWhy } from './constants.ts';
-import type { HcSendCondition, HcWaitChildren, HcWaitReason } from './constants.ts';
+import { CoreText, HC_CALL_TIMEOUT, HC_DEFAULT_WAIT_SECONDS, HcCoreFailureKind, HcField, HcSendFailureKind, MAX_TIMER_MS, MILLISECONDS_PER_SECOND, OutcomeKind, UnknownWhy } from './constants.ts';
+import type { HcInterruptOutcome, HcSendCondition, HcWaitChildren, HcWaitReason } from './constants.ts';
 import { unknown } from './errors.ts';
-import type { HcSendFailure, Unknown } from './errors.ts';
+import type { HcCoreFailure, HcSendFailure, Unknown } from './errors.ts';
 import { duration, isBoolean, isFields, isNumber, isOk, isString, parseCount, parseText } from './kernel.ts';
 import type { Count, Duration, Text } from './kernel.ts';
 import { parseHcAddress } from './terminal.ts';
 import type { HcAddress } from './terminal.ts';
+import { parseHcPayload } from './wire.ts';
+import type { HcPayload } from './wire.ts';
 
 interface HcCallerOptions {
   readonly caller?: HcAddress;
@@ -21,6 +23,72 @@ export interface HcSendOptions extends HcCallerOptions {
 
 export interface HcKeysOptions {
   readonly caller?: HcAddress;
+}
+
+export interface HcCallerOnlyOptions {
+  readonly caller?: HcAddress;
+}
+
+export interface HcInterruptOptions {
+  readonly timeout?: number;
+}
+
+export interface HcDisplay {
+  readonly bg?: string | null;
+  readonly cell?: readonly [number, number] | null;
+  readonly cursor?: string | null;
+  readonly fg?: string | null;
+}
+
+export interface HcInitialSize {
+  readonly cols: number;
+  readonly rows: number;
+}
+
+export interface HcRunOptions {
+  readonly argv?: readonly string[];
+  readonly line?: string | null;
+  readonly caller?: HcAddress | null;
+  readonly cwd?: string | null;
+  readonly dieWithParent?: boolean;
+  readonly display?: HcDisplay | null;
+  readonly env?: Readonly<Record<string, string>>;
+  readonly keep?: boolean;
+  readonly labels?: Readonly<Record<string, string>>;
+  readonly name?: string | null;
+  readonly noNotify?: boolean;
+  readonly noParent?: boolean;
+  readonly on?: string | null;
+  readonly outliveParent?: boolean;
+  readonly parent?: HcAddress | null;
+  readonly rm?: boolean;
+  readonly size?: HcInitialSize | null;
+  readonly timeout?: number | null;
+  readonly wait?: boolean;
+}
+
+export interface HcRan {
+  readonly kind: typeof OutcomeKind.Answer;
+  readonly terminal: HcPayload;
+  readonly wait: HcWaitResult | null;
+  readonly output: Text | null;
+}
+
+export interface HcRemoved {
+  readonly kind: typeof OutcomeKind.Answer;
+  readonly removed: HcAddress;
+}
+
+export interface HcInterrupted {
+  readonly kind: typeof OutcomeKind.Answer;
+  readonly outcome: HcInterruptOutcome | Text;
+  readonly key: Text;
+}
+
+export interface HcPut {
+  readonly kind: typeof OutcomeKind.Answer;
+  readonly path: Text;
+  readonly bytes: Count;
 }
 
 export interface HcWaitOptions extends HcCallerOptions {
@@ -72,14 +140,26 @@ export function terminalRpcTimeout(seconds: number | undefined, wait: boolean, d
 }
 
 const sendKinds: readonly string[] = Object.values(HcSendFailureKind);
+const coreKinds: readonly string[] = Object.values(HcCoreFailureKind);
 
 function isSendKind(value: string): value is HcSendFailureKind {
   return sendKinds.includes(value);
 }
 
+function isCoreKind(value: string): value is HcCoreFailureKind {
+  return coreKinds.includes(value);
+}
+
 export function sendFailure(answer: Unknown): HcSendFailure | Unknown {
   const fault = answer.why;
   return fault.why === UnknownWhy.Failed && fault.reason !== undefined && isSendKind(fault.reason)
+    ? { kind: fault.reason, code: fault.code, detail: fault.detail }
+    : answer;
+}
+
+export function coreFailure(answer: Unknown): HcCoreFailure | Unknown {
+  const fault = answer.why;
+  return fault.why === UnknownWhy.Failed && fault.reason !== undefined && isCoreKind(fault.reason)
     ? { kind: fault.reason, code: fault.code, detail: fault.detail }
     : answer;
 }
@@ -151,4 +231,51 @@ export function keysAnswer(input: unknown): HcKeysSent | Unknown {
     }
   }
   return unknown({ why: UnknownWhy.Unreadable, detail: CoreText.OddKeys });
+}
+
+export function runAnswer(input: unknown): HcRan | Unknown {
+  if (isFields(input) && !Array.isArray(input)) {
+    const terminal = parseHcPayload(input);
+    const address = parseHcAddress(input[HcField.Address]);
+    const rawWait = input[HcField.Wait];
+    const waited = rawWait == null ? null : parseWait(rawWait);
+    const rawOutput = input[HcField.Output];
+    const output = rawOutput == null ? null : parseText(rawOutput);
+    if (isOk(terminal) && isOk(address) && (rawWait == null || waited !== null) && (output === null || isOk(output))) {
+      return { kind: OutcomeKind.Answer, terminal: terminal.value, wait: waited, output: output?.value ?? null };
+    }
+  }
+  return unknown({ why: UnknownWhy.Unreadable, detail: CoreText.OddRun });
+}
+
+export function removedAnswer(input: unknown): HcRemoved | Unknown {
+  if (isFields(input) && !Array.isArray(input)) {
+    const removed = parseHcAddress(input[HcField.Removed]);
+    if (isOk(removed)) {
+      return { kind: OutcomeKind.Answer, removed: removed.value };
+    }
+  }
+  return unknown({ why: UnknownWhy.Unreadable, detail: CoreText.OddRemove });
+}
+
+export function interruptAnswer(input: unknown): HcInterrupted | Unknown {
+  if (isFields(input) && !Array.isArray(input)) {
+    const outcome = parseText(input[HcField.Outcome]);
+    const key = parseText(input[HcField.Key]);
+    if (isOk(outcome) && isOk(key)) {
+      return { kind: OutcomeKind.Answer, outcome: outcome.value, key: key.value };
+    }
+  }
+  return unknown({ why: UnknownWhy.Unreadable, detail: CoreText.OddInterrupt });
+}
+
+export function putAnswer(input: unknown): HcPut | Unknown {
+  if (isFields(input) && !Array.isArray(input)) {
+    const path = parseText(input[HcField.Path]);
+    const bytes = parseCount(input[HcField.Bytes]);
+    if (isOk(path) && isOk(bytes)) {
+      return { kind: OutcomeKind.Answer, path: path.value, bytes: bytes.value };
+    }
+  }
+  return unknown({ why: UnknownWhy.Unreadable, detail: CoreText.OddPut });
 }
