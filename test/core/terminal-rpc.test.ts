@@ -1,4 +1,5 @@
 // HERDR-ADR-0020
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CoreTerminals, HcSendCondition, HcSendFailureKind, HcWaitChildren, HcWaitReason, duration, isUnknown, must, parseHcAddress } from '../../src/core.ts';
@@ -100,4 +101,39 @@ test('send that times out during hello never sends the request after hello', asy
   assert.ok(isUnknown(result) && result.why.why === 'timeout');
   await later(130);
   assert.deepEqual(core.seen.map(({ method }) => method), ['hello']);
+});
+
+test('keys forwards params, parses nullable status, rejects odd replies and maps schema error kinds', async (t) => {
+  const { core, link } = await setupTest(t);
+  const openrpc = JSON.parse(readFileSync(new URL('../../schema/herdr-core.openrpc.json', import.meta.url), 'utf8')) as {
+    methods: { name: string; errors: { code: number; data: { kind: string } }[] }[];
+  };
+  const spec = openrpc.methods.find((method) => method.name === 'terminal.keys');
+  assert.ok(spec, 'terminal.keys missing from OpenRPC baseline');
+  const terminals = new CoreTerminals(link());
+
+  core.on('terminal.keys', () => ({ turn: 4, status: 'idle' }));
+  assert.deepEqual(await terminals.keys(target, ['ctrl+c', 'enter'], { caller }), {
+    kind: 'answer', turn: 4, status: 'idle',
+  });
+  assert.deepEqual(core.seen.at(-1)?.params, { terminal: target, keys: ['ctrl+c', 'enter'], caller });
+
+  core.on('terminal.keys', () => ({ turn: 5 }));
+  assert.deepEqual(await terminals.keys(target, ['esc']), { kind: 'answer', turn: 5, status: null });
+  assert.deepEqual(core.seen.at(-1)?.params, { terminal: target, keys: ['esc'] });
+
+  core.on('terminal.keys', () => ({ turn: 'bad' }));
+  const odd = await terminals.keys(target, ['tab']);
+  assert.ok(isUnknown(odd) && odd.why.why === 'unreadable');
+
+  for (const error of spec.errors) {
+    core.on('terminal.keys', () => { throw new FakeFault(error.code, error.data.kind, 'refused'); });
+    const refused = await terminals.keys(target, ['enter']);
+    assert.deepEqual(refused, { kind: error.data.kind, code: error.code, detail: `${error.data.kind}: refused` });
+  }
+
+  core.on('terminal.keys', () => { throw new FakeFault(-32000, 'future_reason', 'refused'); });
+  const future = await terminals.keys(target, ['enter']);
+  assert.ok(isUnknown(future) && future.why.why === 'failed');
+  assert.equal(future.why.reason, 'future_reason');
 });

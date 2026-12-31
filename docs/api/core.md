@@ -61,6 +61,7 @@ Re-exported from the value types: an integer above zero as a `PositiveCount`, ot
 | `get(address)` | `terminal.get` | `terminal` | `HcFetched` |
 | `read(address, { history })` | `terminal.read` | `terminal`, `lines` | `HcScreen` |
 | `send(address, text, options)` | `terminal.send` | `terminal`, `text`, `if`, `wait`, `force`, `timeout`, `caller` | `HcSent` or `HcSendFailure` |
+| `keys(address, keys, options)` | `terminal.keys` | `terminal`, `keys`, `caller` | `HcKeysSent` or `HcSendFailure` |
 | `wait(address, options)` or `wait({ children, terminal, caller, timeout })` | `terminal.wait` | `terminal`, `children`, `caller`, `timeout`, `output` | `HcWaited` |
 
 ### `CoreTerminals`
@@ -69,9 +70,10 @@ Re-exported from the value types: an integer above zero as a `PositiveCount`, ot
 - `get(address)`: `terminal` is the row the core answers with.
 - `read(address, options)`: `options.history` is the `Count` of history lines to read above the screen; without it the call sends `lines: 0`.
 
-### `send` and `wait`
+### `send`, `keys` and `wait`
 
 - `send` pastes `text` and submits it with Enter. `if` accepts `idle` or `working`. `force` allows sending while blocked. `wait: true` includes the outcome of the resulting turn. `HcSent` has `started`, `status`, `turn` and `wait`. `started`, `status` and `wait` are nullable.
+- `keys` presses named keys (`enter`, `esc`, `tab`, `up`, `ctrl+c`, ...) encoded for the program's current keyboard modes. It uses `HC_CALL_TIMEOUT` by default unless the constructor overrides the deadline. `HcKeysSent` has `turn` and nullable `status`. Recognized refusals settle as `HcSendFailure`, matching `send`.
 - A recognized send refusal has its own `kind` from `HcSendFailureKind`, such as `blocked`, `status_mismatch` or `finished`, with the RPC `code` and `detail`. Transport failures, unrecognized faults and unreadable replies settle as `Unknown`. Failed RPCs on `CoreLink` expose the core's `data.kind` as `why.reason`.
 - `wait(address, options)` waits for a terminal to stop working. `output` can wait for matching program output. The children form takes `children: 'all' | 'any'` and an optional `terminal`, which defaults to the caller on the core. `caller` identifies the terminal sending or waiting and lets the core associate a wait with a previous send.
 - `HcWaited` has `terminal`, `ended`, `reason`, `turn`, `status`, `from`, `exitCode`, `signal` and `children`. A `message` reason has `ended: false` and, when another terminal sent it, that terminal's address in `from`. A server check-in has `reason: 'timeout'`. `HcWaitReason` lists the known reason words.

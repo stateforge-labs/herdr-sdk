@@ -16,6 +16,7 @@ export const HC_LIST_METHOD = 'terminal.list' as NonEmptyText;
 export const HC_GET_METHOD = 'terminal.get' as NonEmptyText;
 export const HC_READ_METHOD = 'terminal.read' as NonEmptyText;
 export const HC_SEND_METHOD = 'terminal.send' as NonEmptyText;
+export const HC_KEYS_METHOD = 'terminal.keys' as NonEmptyText;
 export const HC_WAIT_METHOD = 'terminal.wait' as NonEmptyText;
 export const HC_DOC_GET_METHOD = 'doc.get' as NonEmptyText;
 export const HC_DOC_SET_METHOD = 'doc.set' as NonEmptyText;
@@ -52,6 +53,7 @@ export const CoreText = {
   OddListing: 'terminal.list answered with an unexpected shape' as Text,
   OddScreen: 'terminal.read answered with no text' as Text,
   OddSend: 'terminal.send answered with an unexpected shape',
+  OddKeys: 'terminal.keys answered with an unexpected shape',
   OddWait: 'terminal.wait answered with an unexpected shape',
   OddDoc: 'the document reply has an unexpected shape',
   InvalidDoc: 'document value must be JSON and at most 1 MiB, and its version must be a non-negative safe integer',
@@ -139,6 +141,7 @@ export const HcField = {
   Docs: 'docs',
   Caller: 'caller',
   Text: 'text',
+  Keys: 'keys',
   If: 'if',
   Wait: 'wait',
   Force: 'force',

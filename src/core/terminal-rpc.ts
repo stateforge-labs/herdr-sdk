@@ -19,6 +19,10 @@ export interface HcSendOptions extends HcCallerOptions {
   readonly force?: boolean;
 }
 
+export interface HcKeysOptions {
+  readonly caller?: HcAddress;
+}
+
 export interface HcWaitOptions extends HcCallerOptions {
   readonly output?: string;
 }
@@ -50,6 +54,12 @@ export interface HcSent {
   readonly status: string | null;
   readonly turn: Count;
   readonly wait: HcWaitResult | null;
+}
+
+export interface HcKeysSent {
+  readonly kind: typeof OutcomeKind.Answer;
+  readonly status: string | null;
+  readonly turn: Count;
 }
 
 export function terminalRpcTimeout(seconds: number | undefined, wait: boolean, deliveryMs: number, override: Duration | undefined): Duration | Unknown {
@@ -130,4 +140,15 @@ export function sendAnswer(input: unknown): HcSent | Unknown {
     }
   }
   return unknown({ why: UnknownWhy.Unreadable, detail: CoreText.OddSend });
+}
+
+export function keysAnswer(input: unknown): HcKeysSent | Unknown {
+  if (isFields(input) && !Array.isArray(input)) {
+    const status = input[HcField.Status];
+    const turn = parseCount(input[HcField.Turn]);
+    if (isOk(turn) && nullableText(status)) {
+      return { kind: OutcomeKind.Answer, turn: turn.value, status: status ?? null };
+    }
+  }
+  return unknown({ why: UnknownWhy.Unreadable, detail: CoreText.OddKeys });
 }
