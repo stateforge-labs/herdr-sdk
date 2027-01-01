@@ -114,6 +114,7 @@ export interface SentReceiptRecord {
   readonly toAlias?: string;
   readonly cursor?: number;
   readonly storedAtMs?: number;
+  readonly contended?: true;
 }
 
 export interface ReceiptLookupResult {

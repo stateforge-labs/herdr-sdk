@@ -594,7 +594,9 @@ function parseSentReceiptRecord(raw: unknown): Result<SentReceiptRecord, AgentMa
   const toAlias = raw[AgentMailField.ToAlias];
   const cursor = raw[AgentMailField.Cursor];
   const storedAtMs = raw[AgentMailField.StoredAtMs];
+  const contended = raw[AgentMailField.Contended];
   if (
+    (contended !== undefined && contended !== true) ||
     !isString(messageId) ||
     messageId.length === 0 ||
     !isString(payloadHash) ||
@@ -614,6 +616,7 @@ function parseSentReceiptRecord(raw: unknown): Result<SentReceiptRecord, AgentMa
     toAddress,
     toGeneration,
     ...(toAlias === undefined ? {} : { toAlias }),
+    ...(contended === true ? { contended } : {}),
     ...(cursor === undefined ? {} : { cursor }),
     ...(storedAtMs === undefined ? {} : { storedAtMs }),
   });

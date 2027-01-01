@@ -706,7 +706,7 @@ export class CoreAgentMail {
           return err(makeAgentMailError(AgentMailErrorKind.IdempotencyConflict, AgentMailText.IdempotencyConflict(input.messageId)));
         }
         if (pinned.cursor === undefined) {
-          const finalized = await this.finalizeSentReceipt(sender.value.address, input.messageId, existingReceipt.cursor, existingReceipt.storedAtMs);
+          const finalized = await this.finalizeSentReceipt(sender.value.address, pinned, existingReceipt.cursor, existingReceipt.storedAtMs);
           if (isErr(finalized)) {
             return finalized;
           }
@@ -750,6 +750,16 @@ export class CoreAgentMail {
       if (isErr(policy)) {
         return policy;
       }
+      if (pinned.contended !== true) {
+        const claim = await this.pinSentReceipt(
+          sender.value, input, pinnedTarget, pinned.payloadHash, this.retiredIdFor(sender.value.address, input.messageId),
+        );
+        if (isErr(claim)) {
+          return claim;
+        }
+        pinned = claim.value.record;
+        createdPin = !claim.value.existing;
+      }
     }
 
     const stored = await this.deliverToRecipient(sender.value, pinned, input, now);
@@ -760,7 +770,7 @@ export class CoreAgentMail {
       return stored;
     }
     if (!stored.value.duplicate || pinned.cursor === undefined) {
-      const finalized = await this.finalizeSentReceipt(sender.value.address, input.messageId, stored.value.receipt.cursor, stored.value.receipt.storedAtMs);
+      const finalized = await this.finalizeSentReceipt(sender.value.address, pinned, stored.value.receipt.cursor, stored.value.receipt.storedAtMs);
       if (isErr(finalized)) {
         return finalized;
       }
@@ -1109,7 +1119,12 @@ export class CoreAgentMail {
           if (!targetMatchesInput(found, input.to) || !safeEqualHex(found.payloadHash, payloadHash)) {
             return err(makeAgentMailError(AgentMailErrorKind.IdempotencyConflict, AgentMailText.IdempotencyConflict(input.messageId)));
           }
-          return ok({ doc, result: { record: found, existing: true }, skipWrite: true });
+          if (found.cursor !== undefined || found.contended === true) {
+            return ok({ doc, result: { record: found, existing: true }, skipWrite: true });
+          }
+          const shared: SentReceiptRecord = { ...found, contended: true };
+          const sentReceipts = doc.sentReceipts.map((item) => item === found ? shared : item);
+          return ok({ doc: { ...doc, sentReceipts }, result: { record: shared, existing: true } });
         }
         if (doc.retiredSentIds.includes(retiredId)) {
           return err(makeAgentMailError(AgentMailErrorKind.ReplayRetired, AgentMailText.ReplayRetired(input.messageId)));
@@ -1147,7 +1162,7 @@ export class CoreAgentMail {
           return ok({ doc, result: false, skipWrite: true });
         }
         const current = doc.sentReceipts[idx];
-        if (current === undefined || current.cursor !== undefined || !safeEqualHex(current.payloadHash, payloadHash)) {
+        if (current === undefined || current.cursor !== undefined || current.contended === true || !safeEqualHex(current.payloadHash, payloadHash)) {
           return ok({ doc, result: false, skipWrite: true });
         }
         const nextSent = [...doc.sentReceipts.slice(0, idx), ...doc.sentReceipts.slice(idx + 1)];
@@ -1173,22 +1188,26 @@ export class CoreAgentMail {
     );
   }
 
-  private finalizeSentReceipt(senderAddress: string, messageId: string, cursor: number, storedAtMs: number): Promise<Result<boolean, AgentMailError>> {
+  private finalizeSentReceipt(senderAddress: string, pinned: SentReceiptRecord, cursor: number, storedAtMs: number): Promise<Result<boolean, AgentMailError>> {
     return casUpdateDoc(
       this.runtime,
       this.docNames.mailbox(senderAddress),
       (raw) => parseMailboxDoc(raw, senderAddress),
       (doc) => {
-        const idx = doc.sentReceipts.findIndex((item) => item.messageId === messageId);
+        const idx = doc.sentReceipts.findIndex((item) => item.messageId === pinned.messageId);
         if (idx < 0) {
           return ok({ doc, result: false, skipWrite: true });
         }
         const current = doc.sentReceipts[idx];
+        if (current !== undefined && !safeEqualHex(current.payloadHash, pinned.payloadHash)) {
+          return err(makeAgentMailError(AgentMailErrorKind.IdempotencyConflict, AgentMailText.IdempotencyConflict(pinned.messageId)));
+        }
         if (current === undefined || current.cursor !== undefined) {
           return ok({ doc, result: false, skipWrite: true });
         }
         const nextSent = [...doc.sentReceipts];
-        nextSent[idx] = { ...current, cursor, storedAtMs };
+        const { contended: _contended, ...record } = current;
+        nextSent[idx] = { ...record, cursor, storedAtMs };
         const compacted = compactMailbox({
           mailbox: doc,
           nextCursor: doc.nextCursor,

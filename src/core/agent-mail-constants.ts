@@ -159,6 +159,7 @@ export const AgentMailField = {
   AnsweredByMessageId: 'answeredByMessageId',
   PayloadHash: 'payloadHash',
   StoredAtMs: 'storedAtMs',
+  Contended: 'contended',
 } as const;
 
 export const WaitRaceKind = {

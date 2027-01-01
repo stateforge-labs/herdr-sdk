@@ -777,6 +777,48 @@ test('CoreDocs satisfies CoreDocStore directly over FakeHcCore socket and detect
   assert.equal(unsupported.error.kind, AgentMailErrorKind.UnsupportedBackend);
 });
 
+test('a full mailbox snapshot cannot undo a concurrent delivery when sender finalization is interrupted', async () => {
+  const store = new MemoryDocStore();
+  const mail = createMail(store, { maxMessages: 1 });
+  const caller = { scope: 'team', sessionKey: 'sender' };
+  const reader = { scope: 'team', sessionKey: 'reader' };
+  const a = must(await mail.enroll({ caller }));
+  const b = must(await mail.enroll({ caller: reader }));
+  const c = must(await mail.enroll({ caller: { scope: 'team', sessionKey: 'other' } }));
+  must(await mail.setAlias({ alias: '@team', address: b.address, coordinatorAuthorized: true }));
+  const input = { caller, to: '@team', messageId: 'same', kind: 'note', body: 'deliver once' };
+  must(await mail.send({ ...input, messageId: 'fill' }));
+
+  const get = store.get.bind(store);
+  const set = store.set.bind(store);
+  store.get = async (name, options) => {
+    const snapshot = await get(name, options);
+    if (name === mail.docNames.mailbox(b.address)) {
+      store.get = get;
+      must(await mail.ack({ caller: reader, cursors: [1] }));
+      store.set = async (key, value, version, opts) => {
+        if (key === mail.docNames.mailbox(a.address) &&
+          (value as unknown as MailboxDoc).sentReceipts.some((r) => r.messageId === input.messageId && r.cursor !== undefined)) {
+          store.set = set;
+          return unknown({ why: 'timeout', after: duration(5) });
+        }
+        return set(key, value, version, opts);
+      };
+      const overlapping = await mail.send(input);
+      assert.ok(isErr(overlapping) && overlapping.error.kind === AgentMailErrorKind.BackendError);
+    }
+    return snapshot;
+  };
+
+  const failed = await mail.send(input);
+  assert.ok(isErr(failed) && failed.error.kind === AgentMailErrorKind.MailboxFull);
+  must(await mail.setAlias({ alias: '@team', address: c.address, coordinatorAuthorized: true }));
+  const retry = must(await mail.send(input));
+  assert.equal(retry.toAddress, b.address);
+  assert.equal(retry.duplicate, true);
+  assert.equal(store.docs.has(mail.docNames.mailbox(c.address)), false);
+});
+
 test('sentReceipts free capacity on mailbox_full, never redeliver evicted finalized sends, and enforce scope/recipient policy on retry', async () => {
   const store = new MemoryDocStore();
   const mail = createMail(store, { maxMessages: 1, maxReceipts: 2 });
