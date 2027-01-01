@@ -190,10 +190,7 @@ function docEventMatches(item: HcCoreFeed, mailboxDocName: string): boolean {
 }
 
 function defaultSleep(ms: number): Promise<void> {
-  return new Promise<void>((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    timer.unref();
-  });
+  return new Promise<void>((resolve) => { setTimeout(resolve, ms); });
 }
 
 function sleepAbortable(ms: number, signal: AbortSignal | undefined, sleepFn: (ms: number) => Promise<void>): Promise<boolean> {
@@ -203,19 +200,22 @@ function sleepAbortable(ms: number, signal: AbortSignal | undefined, sleepFn: (m
   if (signal === undefined) {
     return sleepFn(ms).then(() => false);
   }
-  return new Promise<boolean>((resolve) => {
-    let settled = false;
-    const finish = (aborted: boolean): void => {
-      if (settled) {
-        return;
+  return new Promise<boolean>((resolve, reject) => {
+    let timer: NodeJS.Timeout | undefined;
+    const cleanup = (): void => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
       }
-      settled = true;
       signal.removeEventListener(AgentMailText.AbortEvent, onAbort);
-      resolve(aborted);
     };
-    const onAbort = (): void => { finish(true); };
+    const onAbort = (): void => { cleanup(); resolve(true); };
+    const elapsed = (): void => { cleanup(); resolve(false); };
     signal.addEventListener(AgentMailText.AbortEvent, onAbort, { once: true });
-    void sleepFn(ms).then(() => { finish(false); });
+    if (sleepFn === defaultSleep) {
+      timer = setTimeout(elapsed, ms);
+    } else {
+      void sleepFn(ms).then(elapsed, (cause: unknown) => { cleanup(); reject(cause); });
+    }
   });
 }
 
@@ -1457,10 +1457,12 @@ export class CoreAgentMail {
     const stopPromise = new Promise<boolean>((resolve) => {
       const remaining = Math.max(0, Math.ceil(deadlineMs - performance.now()));
       timer = setTimeout(() => { resolve(false); }, remaining);
-      timer.unref();
       if (input.signal !== undefined) {
         onAbort = (): void => { resolve(true); };
         input.signal.addEventListener(AgentMailText.AbortEvent, onAbort, { once: true });
+        if (input.signal.aborted) {
+          onAbort();
+        }
       }
     });
     let latest = initial;
