@@ -112,7 +112,6 @@ interface ResolvedTarget {
 const DEFINITIVE_PRE_WRITE_FAILURE_KINDS: ReadonlySet<AgentMailErrorKind> = new Set([
   AgentMailErrorKind.MailboxFull,
   AgentMailErrorKind.IdempotencyConflict,
-  AgentMailErrorKind.ReplayRetired,
   AgentMailErrorKind.RecipientNotFound,
   AgentMailErrorKind.AliasNotFound,
   AgentMailErrorKind.RecipientExpired,
@@ -740,6 +739,10 @@ export class CoreAgentMail {
       }
       const receivedTombstone = this.retiredReceivedIdFor(sender.value.address, pinned.toAddress, input.messageId);
       if (recipientMailbox.value.doc.retiredReceivedIds.includes(receivedTombstone)) {
+        const retired = await this.releaseSentPin(sender.value.address, pinned, AgentMailErrorKind.ReplayRetired);
+        if (isErr(retired)) {
+          return retired;
+        }
         return err(makeAgentMailError(AgentMailErrorKind.ReplayRetired, AgentMailText.ReplayRetired(input.messageId)));
       }
       const dirForCheck = directoryDoc !== null ? ok(directoryDoc) : await this.readDirectoryOrNull();
@@ -764,8 +767,12 @@ export class CoreAgentMail {
 
     const stored = await this.deliverToRecipient(sender.value, pinned, input, now);
     if (isErr(stored)) {
-      if (createdPin && DEFINITIVE_PRE_WRITE_FAILURE_KINDS.has(stored.error.kind)) {
-        await this.removeUnfinalizedSentReceipt(sender.value.address, input.messageId, pinned.payloadHash);
+      if (stored.error.kind === AgentMailErrorKind.ReplayRetired ||
+        (createdPin && DEFINITIVE_PRE_WRITE_FAILURE_KINDS.has(stored.error.kind))) {
+        const released = await this.releaseSentPin(sender.value.address, pinned, stored.error.kind);
+        if (isErr(released)) {
+          return released;
+        }
       }
       return stored;
     }
@@ -1151,8 +1158,10 @@ export class CoreAgentMail {
     );
   }
 
-  private async removeUnfinalizedSentReceipt(senderAddress: string, messageId: string, payloadHash: string): Promise<void> {
-    await casUpdateDoc(
+  private releaseSentPin(senderAddress: string, pinned: SentReceiptRecord, reason: AgentMailErrorKind): Promise<Result<boolean, AgentMailError>> {
+    const { messageId, payloadHash } = pinned;
+    const retired = reason === AgentMailErrorKind.ReplayRetired;
+    return casUpdateDoc(
       this.runtime,
       this.docNames.mailbox(senderAddress),
       (raw) => parseMailboxDoc(raw, senderAddress),
@@ -1162,7 +1171,7 @@ export class CoreAgentMail {
           return ok({ doc, result: false, skipWrite: true });
         }
         const current = doc.sentReceipts[idx];
-        if (current === undefined || current.cursor !== undefined || current.contended === true || !safeEqualHex(current.payloadHash, payloadHash)) {
+        if (current === undefined || current.cursor !== undefined || (!retired && current.contended === true) || !safeEqualHex(current.payloadHash, payloadHash)) {
           return ok({ doc, result: false, skipWrite: true });
         }
         const nextSent = [...doc.sentReceipts.slice(0, idx), ...doc.sentReceipts.slice(idx + 1)];
@@ -1172,7 +1181,7 @@ export class CoreAgentMail {
           messages: [...doc.messages],
           receipts: [...doc.receipts],
           sentReceipts: nextSent,
-          retiredSentIds: [...doc.retiredSentIds],
+          retiredSentIds: retired ? [...doc.retiredSentIds, this.retiredIdFor(senderAddress, messageId)] : [...doc.retiredSentIds],
           retiredReceivedIds: [...doc.retiredReceivedIds],
           droppedAckedCount: doc.droppedAckedCount,
           config: this.runtime.config,
@@ -1180,7 +1189,7 @@ export class CoreAgentMail {
           retireReceivedId: (fromAddress, id) => this.retiredReceivedIdFor(fromAddress, senderAddress, id),
         });
         if (isErr(compacted)) {
-          return ok({ doc, result: false, skipWrite: true });
+          return compacted;
         }
         return ok({ doc: compacted.value.doc, json: compacted.value.json, result: true });
       },

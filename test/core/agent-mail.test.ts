@@ -1013,6 +1013,14 @@ test('recipient retiredReceivedIds block replay after failed finalize, compactio
   assert.equal(must(await mail.readInbox({ caller: { scope: 'team', sessionKey: 'c' } })).messages.length, 0);
   assert.equal((store.docs.get(mail.docNames.mailbox(b.address))?.value as unknown as MailboxDoc).messages.length, 1);
 
+  const afterRecovery = (store.docs.get(mail.docNames.mailbox(a.address))?.value as unknown as MailboxDoc);
+  assert.equal(afterRecovery.sentReceipts.length, 0);
+  assert.equal(afterRecovery.retiredSentIds.length, 1);
+  const next = must(await mail.send({ caller: { scope: 'team', sessionKey: 'a' }, to: '@lead', messageId: 'f2', kind: 'note', body: 'new' }));
+  assert.equal(next.toAddress, c.address);
+  const replay = await mail.send({ caller: { scope: 'team', sessionKey: 'a' }, to: '@lead', messageId: 'f1', kind: 'note', body: 'once' });
+  assert.ok(isErr(replay) && replay.error.kind === AgentMailErrorKind.ReplayRetired);
+
   const staleStore = new MemoryDocStore();
   const staleMail = createMail(staleStore, { maxMessages: 1, maxReceipts: 1, maxRetiredReceivedIds: 2 });
   const sa = must(await staleMail.enroll({ caller: { scope: 'team', sessionKey: 'sa' } }));
@@ -1082,6 +1090,10 @@ test('recipient retiredReceivedIds block replay after failed finalize, compactio
   assert.ok(isErr(casBlocked));
   assert.equal(casBlocked.error.kind, AgentMailErrorKind.ReplayRetired);
   assert.equal((raceStore.docs.get(raceMail.docNames.mailbox(rb.address))?.value as unknown as MailboxDoc).messages.length, 0);
+
+  const senderAfterRace = raceStore.docs.get(raceMail.docNames.mailbox(ra.address))?.value as unknown as MailboxDoc;
+  assert.equal(senderAfterRace.sentReceipts.length, 0);
+  assert.equal(senderAfterRace.retiredSentIds.length, 1);
 
   const finalizeByteStore = new MemoryDocStore();
   const finalizeByteMail = createMail(finalizeByteStore, { maxMessages: 1, maxReceipts: 1, maxRetiredSentIds: 1, maxRetiredReceivedIds: 4, maxMailboxBytes: 1_024 });

@@ -10,6 +10,7 @@
     "herdr-core",
     "herdr-app",
     "agent-messaging",
+    "mailboxes",
     "terminal-multiplexer",
     "coding-agents",
     "unix-socket",
