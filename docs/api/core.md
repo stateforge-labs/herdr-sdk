@@ -57,14 +57,16 @@ Re-exported from the value types: an integer above zero as a `PositiveCount`, ot
 
 | Method | Core method | Core params | Answer |
 | --- | --- | --- | --- |
-| `list()` | `terminal.list` | none | `HcListing` |
-| `get(address)` | `terminal.get` | `terminal` | `HcFetched` |
-| `read(address, { history })` | `terminal.read` | `terminal`, `lines` | `HcScreen` |
+| `list({ all, labels })` | `terminal.list` | `all`, `labels` | `HcListing` |
+| `get(address, { caller })` | `terminal.get` | `terminal`, `caller` | `HcFetched` |
+| `read(address, { history, caller })` | `terminal.read` | `terminal`, `lines`, `caller` | `HcScreen` |
 | `send(address, text, options)` | `terminal.send` | `terminal`, `text`, `if`, `wait`, `force`, `timeout`, `caller` | `HcSent` or `HcSendFailure` |
 | `keys(address, keys, options)` | `terminal.keys` | `terminal`, `keys`, `caller` | `HcKeysSent` or `HcSendFailure` |
 | `wait(address, options)` or `wait({ children, terminal, caller, timeout })` | `terminal.wait` | `terminal`, `children`, `caller`, `timeout`, `output` | `HcWaited` |
 
 ### `CoreTerminals`
+
+Calls without options keep their defaults. Use `HcListOptions` as in `list({ labels: { project: "demo" }, all: true })` to filter at the core and include finished terminals. Pass the actual calling terminal address as `caller` when available. Malformed terminal rows from `get` produce an unreadable result. For isolated clients, `hcCoreSocketPath(env)` accepts a supplied environment and defaults to `process.env`.
 
 - `list()`: `terminals` are the object rows as `HcPayload`, so `CoreRoster.load(listing.terminals)` takes them directly; `hiddenFinished` is the core's `hidden_finished` count, or `null`.
 - `get(address)`: `terminal` is the row the core answers with.

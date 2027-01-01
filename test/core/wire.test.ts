@@ -108,6 +108,7 @@ function pathUnder(env: Record<string, string | undefined>): string {
 test('the socket path: HC_SOCKET wins, then XDG_RUNTIME_DIR, then /run/user/<uid>, with HC_SESSION or default', () => {
   const uid = String(process.getuid?.() ?? 0);
   assert.equal(pathUnder({ HC_SOCKET: '/x/y.sock', XDG_RUNTIME_DIR: '/run/q', HC_SESSION: 's' }), '/x/y.sock');
+  assert.equal(hcCoreSocketPath({ XDG_RUNTIME_DIR: '/tmp/test', HC_SESSION: 'alt' }), '/tmp/test/herdr-core/alt.sock');
   assert.equal(pathUnder({ XDG_RUNTIME_DIR: '/run/q', HC_SESSION: 'sp' }), '/run/q/herdr-core/sp.sock');
   assert.equal(pathUnder({ XDG_RUNTIME_DIR: '/run/q' }), '/run/q/herdr-core/default.sock');
   assert.equal(pathUnder({}), `/run/user/${uid}/herdr-core/default.sock`);

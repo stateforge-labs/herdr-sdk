@@ -128,14 +128,14 @@ export class HcCoreLines {
   }
 }
 
-export function hcCoreSocketPath(): SocketPath {
-  const direct = parseSocketPath(process.env[HC_SOCKET_ENV]);
+export function hcCoreSocketPath(env: Readonly<Record<string, string | undefined>> = process.env): SocketPath {
+  const direct = parseSocketPath(env[HC_SOCKET_ENV]);
   if (isOk(direct)) {
     return direct.value;
   }
-  const runtime = parseNonEmptyText(process.env[HC_RUNTIME_ENV]);
+  const runtime = parseNonEmptyText(env[HC_RUNTIME_ENV]);
   const root = isOk(runtime) ? runtime.value : join(HC_RUN_ROOT, String(process.getuid?.() ?? 0));
-  const session = parseNonEmptyText(process.env[HC_SESSION_ENV]);
+  const session = parseNonEmptyText(env[HC_SESSION_ENV]);
   const name = isOk(session) ? session.value : HC_DEFAULT_SESSION;
   return must(parseSocketPath(join(root, HC_SOCKET_FOLDER, name + HC_SOCKET_SUFFIX)));
 }

@@ -7,7 +7,8 @@ import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Fake, HerdrEnv, SocketPathPart } from '../../../src/constants.ts';
-import { assertSocketExists, defaultSocketPath, resolveSocketPath } from '../../../src/herdr/wire/socket-path.ts';
+import { resolveSocketPath } from '../../../src/index.ts';
+import { assertSocketExists, defaultSocketPath } from '../../../src/herdr/wire/socket-path.ts';
 import { HerdrTransportError } from '../../../src/herdr/errors.ts';
 
 const HOME_DIR = '/home/tester';

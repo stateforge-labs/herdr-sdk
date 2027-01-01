@@ -6,6 +6,8 @@ This reference is written by hand. The generated references are `methods.md` and
 
 `connect()`, `connectAdmin()` and `connectPlugin()` pick the socket in this order. An empty variable counts as unset.
 
+For availability checks, `resolveSocketPath({ socketPath, env })` from the root entry returns the path that the client would use without opening a connection.
+
 1. The `socketPath` option.
 2. `HERDR_SOCKET_PATH`, the variable herdr sets for plugins and pane processes.
 3. `HERDR_SOCKET`, the SDK's older name. It is kept for compatibility; herdr itself does not set it.

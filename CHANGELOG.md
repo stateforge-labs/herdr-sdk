@@ -5,6 +5,15 @@ versions follow semver, below 1.0.0 a minor may break.
 
 ## Unreleased
 
+### Added
+
+- The main entry exports `resolveSocketPath` and `SocketPathOptions` for TUI discovery before connecting.
+- `./core` supports server-side `all` and `labels` filters on `CoreTerminals.list`, optional `caller` on `get` and `read`, and an explicit environment for `hcCoreSocketPath`.
+
+### Fixed
+
+- `CoreTerminals.get` rejects malformed terminal replies using the same validation as `keep` and `label`.
+
 ## 0.8.1 - 2026-12-31
 
 ### Fixed

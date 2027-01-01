@@ -13,6 +13,7 @@ export {
   SubscriptionType,
 } from './herdr/generated/index.ts';
 export type { ErrorBody, PushFrame, ResultByTag, Subscription } from './herdr/generated/index.ts';
+export { resolveSocketPath, type SocketPathOptions } from './herdr/wire/socket-path.ts';
 export { connect, connectPlugin } from './herdr/client/connect.ts';
 export { watchPaneSet } from './herdr/client/watch-pane-set.ts';
 export type {

@@ -170,6 +170,7 @@ export const HcField = {
   Kind: 'kind',
   Type: 'type',
   Labels: 'labels',
+  All: 'all',
   ChildrenOf: 'children_of',
   Docs: 'docs',
   Caller: 'caller',

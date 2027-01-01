@@ -40,12 +40,16 @@ export interface HcScreen {
   readonly why: Text | null;
 }
 
-export interface HcReadOptions {
+export interface HcListOptions {
+  readonly all?: boolean;
+  readonly labels?: Readonly<Record<string, string>>;
+}
+
+export interface HcReadOptions extends HcCallerOnlyOptions {
   readonly history?: Count;
 }
 
 const ZERO = must(parseCount(0));
-const NO_PARAMS = must(parseHcParams({}));
 
 function fieldOf(source: unknown, key: string): unknown {
   return isFields(source) ? source[key] : undefined;
@@ -117,8 +121,12 @@ export class CoreTerminals {
     this.timeout = timeout;
   }
 
-  async list(): Promise<HcListing | Unknown> {
-    const answer = await this.link.call(HC_LIST_METHOD, NO_PARAMS, this.timeout ?? HC_CALL_TIMEOUT);
+  async list(options: HcListOptions = {}): Promise<HcListing | Unknown> {
+    const params = must(parseHcParams({
+      [HcField.All]: options.all,
+      [HcField.Labels]: options.labels,
+    }));
+    const answer = await this.link.call(HC_LIST_METHOD, params, this.timeout ?? HC_CALL_TIMEOUT);
     if (isUnknown(answer)) {
       return answer;
     }
@@ -126,16 +134,21 @@ export class CoreTerminals {
     return isOk(listing) ? listing.value : unknown({ why: UnknownWhy.Unreadable, detail: CoreText.OddListing });
   }
 
-  async get(address: HcAddress): Promise<HcFetched | Unknown> {
-    const answer = await this.link.call(HC_GET_METHOD, must(parseHcParams({ [HcField.Terminal]: address })), this.timeout ?? HC_CALL_TIMEOUT);
+  async get(address: HcAddress, options: HcCallerOnlyOptions = {}): Promise<HcFetched | Unknown> {
+    const params = must(parseHcParams({ [HcField.Terminal]: address, [HcField.Caller]: options.caller }));
+    const answer = await this.link.call(HC_GET_METHOD, params, this.timeout ?? HC_CALL_TIMEOUT);
     if (isUnknown(answer)) {
       return missing(answer);
     }
-    return { kind: OutcomeKind.Answer, terminal: answer.value };
+    return terminalAnswer(answer.value);
   }
 
   async read(address: HcAddress, options: HcReadOptions = {}): Promise<HcScreen | Unknown> {
-    const params = must(parseHcParams({ [HcReadField.Terminal]: address, [HcReadField.Lines]: options.history ?? ZERO }));
+    const params = must(parseHcParams({
+      [HcReadField.Terminal]: address,
+      [HcReadField.Lines]: options.history ?? ZERO,
+      [HcField.Caller]: options.caller,
+    }));
     const answer = await this.link.call(HC_READ_METHOD, params, this.timeout ?? HC_CALL_TIMEOUT);
     if (isUnknown(answer)) {
       return missing(answer);

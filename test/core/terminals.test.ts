@@ -30,6 +30,10 @@ test('list returns the demo terminals as rows with the hidden-finished count, an
   try {
     const listing = answered(await new CoreTerminals(world.link()).list());
     assert.deepEqual(listing.terminals.map(hcAddressOf), ['t1', 't2']);
+    assert.deepEqual(world.core.seen.at(-1)?.params, {});
+    const filters = { labels: { project: 'demo' }, all: true };
+    answered(await new CoreTerminals(world.link()).list(filters));
+    assert.deepEqual(world.core.seen.at(-1)?.params, filters);
     assert.equal(listing.hiddenFinished, 0);
     const deltas = new CoreRoster().load(listing.terminals);
     assert.deepEqual(deltas.map((delta) => delta.terminal.address), ['t1', 't2']);
@@ -65,9 +69,12 @@ test('get returns the row of a known address, and an unknown address is not-foun
   const world = await openWorld();
   try {
     const terminals = new CoreTerminals(world.link());
-    const fetched = answered(await terminals.get(addr('t1')));
+    const fetched = answered(await terminals.get(addr('t1'), { caller: addr('t2') }));
+    assert.deepEqual(world.core.seen.at(-1)?.params, { terminal: 't1', caller: 't2' });
     assert.equal(hcAddressOf(fetched.terminal), 't1');
     assert.equal(whyOf(await terminals.get(addr('nope'))), UnknownWhy.NotFound);
+    world.core.on('terminal.get', () => ({ address: 't1' }));
+    assert.equal(whyOf(await terminals.get(addr('t1'))), UnknownWhy.Unreadable);
   } finally {
     await world.close();
   }
@@ -92,8 +99,8 @@ test('read sends lines 0 by default: the visible screen only; history sends the 
     const terminals = new CoreTerminals(world.link());
     answered(await terminals.read(addr('t1')));
     assert.deepEqual(world.core.seen.at(-1)?.params, { terminal: 't1', lines: 0 });
-    answered(await terminals.read(addr('t1'), { history: count(5) }));
-    assert.deepEqual(world.core.seen.at(-1)?.params, { terminal: 't1', lines: 5 });
+    answered(await terminals.read(addr('t1'), { history: count(5), caller: addr('t2') }));
+    assert.deepEqual(world.core.seen.at(-1)?.params, { terminal: 't1', lines: 5, caller: 't2' });
   } finally {
     await world.close();
   }
