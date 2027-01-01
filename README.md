@@ -4,7 +4,7 @@
 [![CI](https://github.com/stateforge-labs/herdr-sdk/actions/workflows/ci.yml/badge.svg)](https://github.com/stateforge-labs/herdr-sdk/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/stateforge-labs/herdr-sdk/blob/main/LICENSE)
 
-Typed client for the herdr socket API (protocol 22), generated from herdr's published schema.
+Typed clients for Herdr TUI (protocol 22), App and Core. Use the [Core API](docs/api/core.md) to manage terminals, subscribe to events and exchange messages between agents with or without terminals.
 
 **Requirements:** Node 22.18 or later, or Bun. ESM only. The declarations need `@types/node` 22 or later (see [Footprint](#footprint)). The client talks to a running [herdr](https://herdr.dev) over its unix socket.
 
