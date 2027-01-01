@@ -1,13 +1,22 @@
 # Architecture of @stateforge-labs/herdr-sdk (C4, LikeC4)
 
-Modelled with [LikeC4](https://likec4.dev) following the voice engine's conventions (`plugins/crisap94.voice-engine/docs/architecture/c4-guide.md`, hub ADR-0015: StateForge subset, folders 1 to 6, one meaning per colour, one model). Everything is **proposed** until the code lands.
+The [LikeC4](https://likec4.dev) model, plan and lane contracts describe the original TUI client design. Read each decision's status separately. For shipped exports, start with the [entry point table](../../README.md#entry-points) and the API references.
+
+| Runtime boundary | Current reference |
+| --- | --- |
+| TUI socket calls and subscriptions | [Client](../api/client.md) and [events](../api/events.md) |
+| App CLI runner and manifest | [App](../api/app.md) |
+| Core socket, terminal roster, documents and mailboxes | [Core](../api/core.md) |
+| TUI plugins handing off input | [Pane tokens and typing](../api/pane-tokens.md) |
+
+The term “core client” in the original diagrams means the Promise client for the TUI. The separate `/core` entry point talks to the `hc` daemon.
 
 | Document | What |
 |---|---|
 | [plan.md](plan.md) | the plan: summary and decisions, layers, coverage, test kit, drift, migration, phases with size table, portability inventory (appendix A) |
-| [../../README.md](../../README.md) | README-first developer guide (planned API) |
+| [../../README.md](../../README.md) | developer guide to the shipped API |
 | [contracts.md](contracts.md) | locked contract files, lane ownership and lane graph for the parallel build (HERDR-ADR-0017) |
-| [../decisions/](../decisions/README.md) | 17 ADRs (proposed), ids HERDR-ADR-NNNN |
+| [../decisions/](../decisions/README.md) | decision index with current status per record |
 | [c4/](c4/) | the LikeC4 model |
 
 ## How to read it

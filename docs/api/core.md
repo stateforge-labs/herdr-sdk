@@ -132,6 +132,50 @@ Use `new CoreDocs(link)` to read and write versioned JSON on a `CoreLink`. Both 
 
 `CoreAgentMail` provides versioned, bounded, compare-and-set runtime addressing and mailboxes over `CoreDocStore` and optional `CoreEvents`.
 
+### Send and receive a message
+
+Use a disposable **test Core** for this example. Set `HC_SOCKET` to its socket first. The example writes a new workspace with two agents, sends a single message, acknowledges it and releases both addresses. Releasing an address preserves its records. The random identities below simulate two host conversations for one run.
+
+```js
+import { randomUUID } from "node:crypto"
+import { CoreAgentMail, CoreDocs, CoreLink, hcCoreSocketPath, must } from "@stateforge-labs/herdr-sdk/core"
+
+if (!process.env.HC_SOCKET) throw new Error("Select a test Core with HC_SOCKET")
+const link = new CoreLink({ path: hcCoreSocketPath() })
+const mail = new CoreAgentMail({ docs: new CoreDocs(link), workspace: "demo-" + randomUUID() })
+const sender = { scope: "demo", sessionKey: randomUUID() }
+const worker = { scope: "demo", sessionKey: randomUUID() }
+try {
+  must(await mail.enroll({ caller: sender, label: "Coordinator" }))
+  const recipient = must(await mail.enroll({ caller: worker, label: "Reviewer" }))
+  const messageId = randomUUID()
+  const delivery = must(await mail.send({
+    caller: sender, to: recipient.address, messageId,
+    kind: "request", body: "Review the staging report."
+  }))
+  const page = must(await mail.readInbox({ caller: worker, since: 0, limit: 1 }))
+  const item = page.messages[0]
+  if (!item || item.messageId !== messageId) throw new Error("Unexpected inbox result")
+  console.log(delivery.toAddress, item.kind, item.body)
+  must(await mail.ack({ caller: worker, cursors: [item.cursor] }))
+  must(await mail.release({ caller: worker }))
+  must(await mail.release({ caller: sender }))
+} finally {
+  await link.close()
+}
+```
+
+The example uses `must` to stop on a failure. In a long-running host, branch on `isErr(result)` and inspect `result.error.kind`. Persist one host-owned identity per conversation, scope and server across reconnects. Never accept the identity from a prompt or use a single process-wide identifier for several threads. Pass `docOptions: { on: machine }` when the documents live on a registered peer. Route any event feed to the same destination.
+
+| What happened | Next action |
+| --- | --- |
+| A send timed out | Check the sender receipt. Retry only the identical message with its original ID and destination. |
+| The mailbox returned `replay_retired` | Stop and reconcile the result with the recipient before starting a new intent. |
+| The receiver handled a page | Acknowledge the processed cursors, then persist `nextCursor`. Reuse the previous cursor on an empty page. |
+| A new thread branched from a conversation | Give it a separate binding and an empty inbox. Resume the original identity only for the original conversation. |
+
+A stored receipt confirms delivery to the mailbox. An acknowledgment records processing by the receiver. Only the receiver can report whether its task succeeded.
+
 ### Compact document names
 
 Core documents are capped at `CORE_DOC_MAX_NAME_LENGTH` (`32`) characters, must match `/^[a-z0-9][a-z0-9._-]*$/`, and must not resemble reserved terminal addresses (`/^t[1-9][0-9bcdfghjkmnpqrstvwxyz]*$/`). Use `isValidCoreDocName(name)` to validate any Core doc name and `isCoreAgentDocName(name)` to match only internal agent addressing docs (`/^a\.[0-9a-f]{8}\.(?:dir|bnd|m\.[0-9a-f]{16})$/`). Unrelated `a.*` docs such as `a.notes` are not matched.

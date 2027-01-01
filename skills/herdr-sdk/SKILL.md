@@ -35,6 +35,10 @@ Do not trust memory of this API. Before writing code:
 
 Start with `connectReadOnly()`. A plugin that opens or closes its own panes uses `connectPlugin()`. Use `connectAdmin()` only for `*.close`, `server.*`, `agent.start`, `plugin.link/unlink/enable`: say why in a comment.
 
+## Choose the right address
+
+Use TUI pane IDs with the TUI client, App identifiers with the App command manifest, and terminal addresses with `CoreTerminals`. To contact one conversation on a shared process, use `CoreAgentMail`. See [the Core mail recipe](references/recipes.md#deliver-a-message-to-one-conversation). The `launch-agents` and `address-agents` operational skills come from Herdr MCP.
+
 ## Minimal use
 
 ```ts run

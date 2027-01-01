@@ -6,7 +6,18 @@
 
 Typed clients for Herdr TUI (protocol 22), App and Core. Use the [Core API](docs/api/core.md) to manage terminals, subscribe to events and exchange messages between agents with or without terminals.
 
-**Requirements:** Node 22.18 or later, or Bun. ESM only. The declarations need `@types/node` 22 or later (see [Footprint](#footprint)). The client talks to a running [herdr](https://herdr.dev) over its unix socket.
+**Requirements:** Node 22.18 or later, or Bun. ESM only. The declarations need `@types/node` 22 or later (see [Footprint](#footprint)). Choose the client for the [Herdr](https://herdr.dev) service you actually run.
+
+## Choose a client
+
+| Goal | Entry point | What identifies the destination |
+| --- | --- | --- |
+| Watch panes and submit input in the TUI | `/read-only` or the root client | TUI socket, pane ID and protocol-22 subscription |
+| Inspect App windows or invoke a supported App command | [`/app`](docs/api/app.md) | An `AppRunner` for the installed `herdr-app` CLI and its current command manifest |
+| Manage persistent terminals or follow their lifecycle | [`/core`](docs/api/core.md#terminals) | Core socket and terminal address |
+| Send a message between conversations, including headless ones | [`/core`](docs/api/core.md#send-and-receive-a-message) | One Core, one workspace and two host-bound conversation addresses |
+
+TUI subscriptions and Core events have separate schemas. `AppClient` returns results from the CLI. A host that needs ongoing App state can refresh a snapshot or observe the corresponding Core terminals separately.
 
 ## Contents
 
@@ -20,6 +31,7 @@ Typed clients for Herdr TUI (protocol 22), App and Core. Use the [Core API](docs
 - [5. Tests without a live herdr](#5-tests-without-a-live-herdr)
 - [6. Plugin authors](#6-plugin-authors)
 - [7. The herdr-core roster](#7-the-herdr-core-roster)
+- [8. Conversation mail](#8-conversation-mail)
 - [Socket discovery](#socket-discovery)
 - [Error codes](#error-codes)
 - [Command-line tools](#command-line-tools)
@@ -33,7 +45,7 @@ Typed clients for Herdr TUI (protocol 22), App and Core. Use the [Core API](docs
 - [Maintainers and credits](#maintainers-and-credits)
 - [License](#license)
 
-The package covers the whole herdr socket API (protocol 22, herdr 0.9.5: 102 methods, 26 event kinds, 27 subscription types), for Bun and Node. It includes the Promise API, the herdr-core client (`/core`, `/core/test-kit`), three capability-scoped clients, a fake herdr for tests (`/test-kit`), the schema and drift tools, the tagged errors of `/effect`, and an agent skill. Every snippet marked "runs" is executed in CI against the fake herdr.
+The root client and its TUI subpaths cover the herdr socket API (protocol 22, herdr 0.9.5: 102 methods, 26 event kinds, 27 subscription types), for Bun and Node. It includes the Promise API, the herdr-core client (`/core`, `/core/test-kit`), three capability-scoped clients, a fake herdr for tests (`/test-kit`), the schema and drift tools, the tagged errors of `/effect`, and an agent skill. Every snippet marked "runs" is executed in CI against the fake herdr.
 
 ## Entry points
 
@@ -45,7 +57,10 @@ The package covers the whole herdr socket API (protocol 22, herdr 0.9.5: 102 met
 | `@stateforge-labs/herdr-sdk/effect` | `toTaggedError`, `EffectErrorTag` and the tagged error types, for mapping the Promise errors into an Effect program | none |
 | `@stateforge-labs/herdr-sdk/test-kit` | `createFakeHerdr()` (tests only) | none |
 | `@stateforge-labs/herdr-sdk/schema` | method table and parameter shapes of the generated API (what a generator, such as an MCP server, builds its tools from) | none |
-| `@stateforge-labs/herdr-sdk/core` | `CoreLink`, `CoreEvents`, `CoreRoster` (the live terminal table with typed deltas), `CoreTerminals` (typed `list`, `get`, `read`, `send`, `wait`), `CoreDocs`, `HcTerminal` and `parseHcTerminal`, the wire parsers and the socket path rule: a client of the herdr-core (`hc`) socket, standalone from the protocol-22 client | none |
+| `@stateforge-labs/herdr-sdk/core` | `CoreLink`, `CoreEvents`, `CoreRoster` (the live terminal table with typed deltas), `CoreTerminals` (typed `list`, `get`, `read`, `send`, `wait`), `CoreDocs`, `CoreAgentMail`, `HcTerminal` and `parseHcTerminal`, the wire parsers and the socket path rule: a client of the herdr-core (`hc`) socket, standalone from the protocol-22 client | none |
+| `@stateforge-labs/herdr-sdk/app` | `AppClient` with an injected `AppRunner`, argument builders and response parsers | none |
+| `@stateforge-labs/herdr-sdk/pane-tokens` | Pure owner and token grammar for cooperating TUI plugins | none |
+| `@stateforge-labs/herdr-sdk/typing` | Typing leases and line submission over injected pane ports | none |
 | `@stateforge-labs/herdr-sdk/core/test-kit` | `FakeHcCore`, `setupTest(t)`, `openWorld()` (tests only) | none |
 | `@stateforge-labs/herdr-sdk/drift` | `driftBetween`, `inventoryOf`, `exitCodeFor`: the library behind `herdr-drift`, for your own tooling | none |
 | `herdr-drift` (bin) | compare the committed schema with the installed herdr | none |
@@ -235,6 +250,16 @@ for await (const feed of events.feed) {
 
 Reference, including the `terminal.read` line semantics: [docs/api/core.md](https://github.com/stateforge-labs/herdr-sdk/blob/main/docs/api/core.md).
 
+## 8. Conversation mail
+
+Since 0.9.0, `CoreAgentMail` can address conversations that share a process or have no terminal. Use a terminal address such as `t12` to inspect the process. Use the enrolled `ag_…` address to deliver a message to one conversation. The recipient must read or wait for mail. Delivery does not launch a model turn.
+
+1. Have the host supply a stable identity per conversation. Enroll each participant on the same Core and workspace.
+2. Send to the verified address, keeping one message ID for the entire operation, including retries.
+3. Read by cursor and acknowledge only after processing. Use a reply to report the outcome.
+
+Try the [two-conversation example](docs/api/core.md#send-and-receive-a-message). For a tool-based client, [Herdr MCP](https://github.com/stateforge-labs/herdr-mcp) exposes this workflow through the `address-agents` skill. Its `launch-agents` skill covers starting interactive terminals with installed CLIs.
+
 ## Socket discovery
 
 `connect()`, `connectReadOnly()`, `connectAdmin()` and `connectPlugin()` pick the herdr socket in this order; an empty variable counts as unset:
@@ -302,11 +327,15 @@ Exit codes: 0 on success, 2 on a usage error.
 - [Methods](https://github.com/stateforge-labs/herdr-sdk/blob/main/docs/api/methods.md): every method, its parameters and its result.
 - [Events](https://github.com/stateforge-labs/herdr-sdk/blob/main/docs/api/events.md): every event kind and subscription type, and the shape of each frame.
 - [Client](https://github.com/stateforge-labs/herdr-sdk/blob/main/docs/api/client.md): socket discovery, `connectPlugin()`, `ErrorCode`, `Watch.update` and `idleMs`.
-- [herdr-core](https://github.com/stateforge-labs/herdr-sdk/blob/main/docs/api/core.md): `HcTerminal`, `CoreRoster`, `CoreTerminals` and the helpers exported from `/core`.
+- [Core](docs/api/core.md) covers terminal RPCs, Core events, versioned documents and conversation mail.
+- [App](docs/api/app.md) covers manifest-based commands, the runner and parse failures.
+- [Pane tokens and typing](docs/api/pane-tokens.md) covers plugin coordination in the TUI.
 
 The generated types are in the package itself (`dist/**/*.d.ts`), and your editor shows them on hover.
 
 ## For coding agents (the skill)
+
+The SDK skill assists with writing integration code. The MCP server serves its own operational skills on demand, independently of this installation.
 
 The package ships an Agent Skill, `skills/herdr-sdk/` ([HERDR-ADR-0018](https://github.com/stateforge-labs/herdr-sdk/blob/main/docs/decisions/HERDR-ADR-0018-the-skill-ships-in-the-package.md)): which entry point to pick, recipes, errors, version facts. Its code blocks are type-checked and run against the fake in the repository's `test/skill/`.
 

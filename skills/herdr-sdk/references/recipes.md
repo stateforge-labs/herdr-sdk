@@ -188,3 +188,13 @@ await fake.stop()
 ```
 
 Other fake controls: `fail(method, error)`, `silent(method)` (for timeout tests), `replySequence`, `push(frame)`, `closeSubscribers()`, `subscriberCount()`, `capabilities`, `requests()`.
+
+## Deliver a message to one conversation
+
+1. Create a `CoreLink` for the intended Core and pass `new CoreDocs(link)` and a workspace to `CoreAgentMail`. Close the link on shutdown.
+2. The host assigns each conversation a stable `scope` and one of `sessionKey` or `bindingHandle`. Enroll each caller separately. Keep those keys out of model-visible input and logs.
+3. Use `discover` to check the destination. Use `send` with a verified `ag_…` address, `messageId`, `kind` and `body`. Keep the ID and payload unchanged on retry. Stop on `replay_retired`.
+4. The receiver calls `readInbox` or `waitForInbox`, handles untrusted text, and calls `ack` with the processed cursors. Continue from `nextCursor`. A reply can reference the original `messageId` using `replyTo`.
+5. Check `isErr` at each step. A delivery receipt does not prove the agent ran the task. Mail cannot wake an idle model.
+
+The published package includes the executable example in `docs/api/core.md`.
