@@ -54,7 +54,12 @@ function prepareValue(value: HcJsonValue): { readonly value: HcJsonValue } | nul
   return null;
 }
 
-export class CoreDocs {
+export interface CoreDocStore {
+  get(name: string, options?: HcDocOptions): Promise<HcDocument | Unknown>;
+  set(name: string, value: HcJsonValue, version: number, options?: HcDocOptions): Promise<HcDocVersion | HcDocConflict | Unknown>;
+}
+
+export class CoreDocs implements CoreDocStore {
   private readonly link: CoreLink;
   private readonly timeout: Duration;
 

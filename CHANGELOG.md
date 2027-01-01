@@ -5,10 +5,13 @@ versions follow semver, below 1.0.0 a minor may break.
 
 ## Unreleased
 
+## 0.9.0 - 2027-01-01
+
 ### Added
 
 - The main entry exports `resolveSocketPath` and `SocketPathOptions` for TUI discovery before connecting.
 - `./core` supports server-side `all` and `labels` filters on `CoreTerminals.list`, optional `caller` on `get` and `read`, and an explicit environment for `hcCoreSocketPath`.
+- `./core`: `CoreDocStore` (implemented directly by `CoreDocs`) and `CoreAgentMail` for versioned, bounded, compare-and-set runtime agent addressing and mailboxes over Core documents and optional `CoreEvents`, with compact `a.` doc names (`<= 32` chars), `CORE_AGENT_DOC_PREFIX`, `CORE_DOC_MAX_NAME_LENGTH`, `isValidCoreDocName`, `isCoreAgentDocName`, `agentMailDocNames`, `AgentMailStatus`, `MailState`, and `AgentMailErrorKind`.
 
 ### Fixed
 
@@ -120,7 +123,8 @@ First release on the public npm registry.
 
 Private releases.
 
-[Unreleased]: https://github.com/stateforge-labs/herdr-sdk/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/stateforge-labs/herdr-sdk/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/stateforge-labs/herdr-sdk/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/stateforge-labs/herdr-sdk/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/stateforge-labs/herdr-sdk/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/stateforge-labs/herdr-sdk/compare/v0.6.0...v0.7.0

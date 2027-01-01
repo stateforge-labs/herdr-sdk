@@ -137,8 +137,8 @@ export interface TextRule {
   readonly ignore?: RegExp;
 }
 
-// HERDR-ADR-0021: the core client's strings live in its two constants files; the recorded frames are data.
-export const CORE_STRING_FILES: readonly string[] = ['core/constants.ts', 'core/test-kit/constants.ts', 'core/test-kit/frames.ts'];
+// HERDR-ADR-0021: the core client's strings live in its constants files; the recorded frames are data.
+export const CORE_STRING_FILES: readonly string[] = ['core/constants.ts', 'core/agent-mail-constants.ts', 'core/test-kit/constants.ts', 'core/test-kit/frames.ts'];
 
 export const FORBIDDEN_TEXT: readonly TextRule[] = [
   { id: 'no-bun-global', pattern: /\bBun\./, reason: 'plan 2: no Bun.* in src/' },

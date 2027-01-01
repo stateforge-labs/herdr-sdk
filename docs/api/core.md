@@ -126,6 +126,44 @@ Use `new CoreDocs(link)` to read and write versioned JSON on a `CoreLink`. Both 
 - `set(name, value, version, { on })` compares the supplied version and returns `{ kind: 'answer', version }` on success or `{ kind: 'conflict', detail }` when the version has moved. Read again before retrying a conflict. Writing `null` deletes the value and retains the new version.
 - Values are JSON scalars, arrays or objects up to 1 MiB in UTF-8. Versions are non-negative safe integers. Other failures settle as `Unknown`.
 
+`CoreDocStore` is the minimal `get`/`set` interface implemented directly by `CoreDocs`, so callers and tests can inject alternate stores.
+
+## Agent addressing and mailboxes
+
+`CoreAgentMail` provides versioned, bounded, compare-and-set runtime addressing and mailboxes over `CoreDocStore` and optional `CoreEvents`.
+
+### Compact document names
+
+Core documents are capped at `CORE_DOC_MAX_NAME_LENGTH` (`32`) characters, must match `/^[a-z0-9][a-z0-9._-]*$/`, and must not resemble reserved terminal addresses (`/^t[1-9][0-9bcdfghjkmnpqrstvwxyz]*$/`). Use `isValidCoreDocName(name)` to validate any Core doc name and `isCoreAgentDocName(name)` to match only internal agent addressing docs (`/^a\.[0-9a-f]{8}\.(?:dir|bnd|m\.[0-9a-f]{16})$/`). Unrelated `a.*` docs such as `a.notes` are not matched.
+
+`agentMailDocNames(workspace)` validates the workspace slug and derives compact names under `CORE_AGENT_DOC_PREFIX` (`a.`):
+
+- Directory: `a.<ws8>.dir` (14 chars) — public presence entries and alias pointers; stores and verifies the full `workspace` string. Never contains raw thread IDs, session keys, handles, tokens, token hashes, account IDs, or secrets.
+- Bindings: `a.<ws8>.bnd` (14 chars) — private scope ownership, domain-separated `sessionKeyHash`, `tokenHash`, generation, expiry, revocation, and `forkedFrom`.
+- Mailbox: `a.<ws8>.m.<id16>` (29 chars) — per-address (`ag_<id16>`, 16 lowercase hex chars) bounded mailbox with monotonic `nextCursor` (starting at `1`), `oldestRetainedCursor`, `droppedAckedCount`, `messages`, dedupe `receipts`, and sender-side pinned `sentReceipts`.
+
+### Operations
+
+All `CoreAgentMail` methods return `Promise<Result<T, AgentMailError>>` with `AgentMailErrorKind`.
+
+- `enroll({ caller, label?, ttlMs?, fork? })`: explicit opt-in enrollment, resume, or fork. Requires a server-side verified `CallerIdentity` (`scope` plus `sessionKey`, `bindingHandle`, or `address` + `bindingToken`; otherwise `binding_required`). Never emits a reusable secret or `bindingToken`. Resume recovers the same address after verifying scope ownership and retains pending mail. `fork: true` requires `sessionKey` or `bindingHandle`, detaches the old address from `bySessionKey` (leaving old mail isolated), and binds a fresh `ag_<id16>` at `generation: 1` with an empty mailbox.
+- `renew({ caller, ttlMs?, label? })` / `release({ caller, revoke? })`: renew an active lease or expire/revoke presence (`AgentMailStatus`: `active` or `expired`). Expiration removes presence and direct delivery rights while retaining pending mail for authorized resume. `revoke: true` sets `revokedAtMs` permanently (`binding_revoked`).
+- `discover({ caller?, allowedScopes?, allowedAddresses?, allowedAliases?, allowedRecipients?, includeExpired?, checkReceipt? })`: reads the public directory and filters entries/aliases. With a verified active `caller`, also includes the caller's `pendingCount` and supports sender-scoped `checkReceipt` (enforcing `allowedScopes`/`allowedRecipients` and returning only safe `ReceiptLookupResult` fields with live state `'stored' | 'acknowledged' | 'answered'`, never `body`, `payloadHash`, or private binding fields).
+- `setAlias({ alias, address, generation?, coordinatorAuthorized })` / `removeAlias({ alias, coordinatorAuthorized })`: coordinator-only alias pointer management (`coordinatorAuthorized: true`, else `coordinator_required`). Accepts `@alias` or `alias`; repointing moves only the pointer and leaves old mailboxes isolated.
+- `send({ caller, to, messageId, kind, body, replyTo?, allowedScopes?, allowedRecipients? })`: derives sender solely from the verified caller (never caller-supplied `from`), checks sender-side pinned `sentReceipts` before resolving `@alias` so idempotent retries never reroute after alias reassignment, pins `(toAddress, toGeneration)` before writing the recipient mailbox, enforces active non-expired recipient binding and scope (`allowedScopes` defaults to `[sender.scope]`), enforces `(fromAddress, messageId)` idempotency (`duplicate: true` or `idempotency_conflict`), and marks a matching `replyTo` message strictly scoped to `fromAddress === recipient.address` in the sender's mailbox as `answered`.
+- `readInbox({ caller, since?, limit?, unreadOnly? })` / `waitForInbox(input)`: verifies caller ownership and reads `cursor > (since ?? 0)`. Returned `nextCursor` is the last returned message's cursor (or `since ?? 0` on an empty page), never the internal next-write counter. `waitForInbox` watches `[mailboxDocName]` through an optional `CoreEventsFactory` (re-reading on `snapshot`, `missed`, and matching `doc` events) with `AbortSignal`, `timeoutMs`, and automatic polling fallback when events are unavailable or end early.
+- `ack({ caller, cursors?, scopedMessages?, messageIds?, upToCursor? })`: monotonic CAS update (`MailState`: `stored` -> `acknowledged`; never downgrades `answered` -> `acknowledged`), updating both message and receipt state so state survives acked-message eviction. Bare `messageIds` matching multiple messages fail with `ambiguous_message_id` (use `cursors` or `scopedMessages`). Returned `nextCursor` is the highest issued cursor (`Math.max(0, nextWriteCursor - 1)`).
+
+### Bounds and mixed versions
+
+Defaults are `16 KiB` per body, `200` messages, `500` receipts, `512 KiB` per mailbox/directory/bindings doc (strictly under the `1 MiB` Core limit), `1h` default TTL (`24h` max), and `8` CAS retries. Overflow evicts only `acknowledged` or `answered` messages (incrementing `droppedAckedCount` and updating `oldestRetainedCursor`). If unacknowledged `stored` messages still exceed the limit, sends fail with `mailbox_full` without dropping unread mail. Receipts for retained `stored` messages are never evicted.
+
+Unknown or higher `schemaVersion` values fail with `incompatible_schema` without overwriting. Unsupported `doc.get`/`doc.set` RPC faults (`-32601`, `method_not_found`, `incompatible`, `needs_update`) fail with `unsupported_backend`.
+
+### Trust boundary
+
+Plain Core documents serve a cooperating trusted team boundary. A writer with unrestricted Core document access can bypass application-level mailbox checks; treat all agent message bodies as untrusted data.
+
 ## Lifecycle, templates, server, machines and files
 
 Additional `CoreTerminals` methods return `HcCoreFailure` (with `kind` from `HcCoreFailureKind`) or `Unknown` on failure:
