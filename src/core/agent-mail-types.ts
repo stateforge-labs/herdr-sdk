@@ -1,4 +1,3 @@
-// Role: public and internal TypeScript types for CoreAgentMail.
 import type { AgentMailErrorKind, AgentMailStatus, MailState } from './agent-mail-constants.ts';
 import type { CoreDocStore, HcDocOptions } from './docs.ts';
 import type { CoreEventsFilters, HcCoreFeed } from './events.ts';
@@ -30,7 +29,6 @@ export interface CallerIdentity {
   readonly sessionKey?: string;
   readonly bindingHandle?: string;
   readonly address?: string;
-  readonly bindingToken?: string;
 }
 
 export interface PublicAgentEntry {
@@ -61,7 +59,6 @@ export interface BindingRecord {
   readonly address: string;
   readonly scope: string;
   readonly sessionKeyHash?: string;
-  readonly tokenHash: string;
   readonly generation: number;
   readonly createdAtMs: number;
   readonly updatedAtMs: number;
@@ -140,6 +137,7 @@ export interface MailboxDoc {
   readonly messages: readonly MailRecord[];
   readonly receipts: readonly ReceiptRecord[];
   readonly sentReceipts: readonly SentReceiptRecord[];
+  readonly retiredSentIds: readonly string[];
 }
 
 export interface CoreAgentMailOptions {
@@ -154,6 +152,7 @@ export interface CoreAgentMailOptions {
   readonly maxBodyBytes?: number;
   readonly maxMessages?: number;
   readonly maxReceipts?: number;
+  readonly maxRetiredSentIds?: number;
   readonly maxMailboxBytes?: number;
   readonly maxDirectoryBytes?: number;
   readonly maxBindingsBytes?: number;
@@ -331,9 +330,8 @@ export interface AckResult {
 
 export interface ParsedCaller {
   readonly scope: string;
-  readonly sessionKeyHash: string | null;
+  readonly sessionKeyHash: string;
   readonly address: string | null;
-  readonly bindingToken: string | null;
 }
 
 export interface DocSnapshot<T> {
@@ -347,6 +345,7 @@ export interface ResolvedAgentMailConfig {
   readonly maxBodyBytes: number;
   readonly maxMessages: number;
   readonly maxReceipts: number;
+  readonly maxRetiredSentIds: number;
   readonly maxMailboxBytes: number;
   readonly maxDirectoryBytes: number;
   readonly maxBindingsBytes: number;

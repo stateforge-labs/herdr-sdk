@@ -1,5 +1,3 @@
-// Role: CoreAgentMail business logic: enroll/resume/fork, renew/release, discover/receipt lookup, coordinator aliases, pinned idempotent send, inbox read/wait, and unambiguous monotonic ack.
-// Informs HERDR-ADR-0020 and HERDR-ADR-0021 (strings live in agent-mail-constants.ts).
 import { randomBytes as nodeRandomBytes } from 'node:crypto';
 import {
   AGENT_MAIL_ADDRESS_PREFIX,
@@ -20,8 +18,8 @@ import {
   AGENT_MAIL_MAX_MESSAGE_ID_BYTES,
   AGENT_MAIL_MAX_MESSAGES,
   AGENT_MAIL_MAX_RECEIPTS,
+  AGENT_MAIL_MAX_RETIRED_SENT_IDS,
   AGENT_MAIL_MAX_TTL_MS,
-  AGENT_MAIL_NONCE_RANDOM_BYTES,
   AgentMailDomain,
   AgentMailErrorKind,
   AgentMailField,
@@ -82,6 +80,7 @@ import {
   assertDocByteOption,
   assertNonNegOption,
   assertPositiveOption,
+  computeRetiredSentId,
   hashWithDomain,
   isValidBoundedText,
   makeAgentMailError,
@@ -95,6 +94,7 @@ import {
   parseTtlMs,
   safeEqualHex,
   utf8Bytes,
+  validateHashSecret,
 } from './agent-mail-validation.ts';
 import { HcEventType, HcField, HcKind, MAX_TIMER_MS } from './constants.ts';
 import type { HcCoreFeed } from './events.ts';
@@ -110,6 +110,7 @@ interface ResolvedTarget {
 const DEFINITIVE_PRE_WRITE_FAILURE_KINDS: ReadonlySet<AgentMailErrorKind> = new Set([
   AgentMailErrorKind.MailboxFull,
   AgentMailErrorKind.IdempotencyConflict,
+  AgentMailErrorKind.ReplayRetired,
   AgentMailErrorKind.RecipientNotFound,
   AgentMailErrorKind.AliasNotFound,
   AgentMailErrorKind.RecipientExpired,
@@ -248,7 +249,7 @@ export class CoreAgentMail {
     this.docNames = names.value;
     this.events = options.events;
     this.nowFn = options.now ?? Date.now;
-    this.hashSecret = options.hashSecret;
+    this.hashSecret = validateHashSecret(options.hashSecret);
     this.randomBytesFn = options.randomBytes ?? nodeRandomBytes;
     this.runtime = {
       docs: options.docs,
@@ -259,6 +260,7 @@ export class CoreAgentMail {
         maxBodyBytes: assertPositiveOption(options.maxBodyBytes ?? AGENT_MAIL_MAX_BODY_BYTES, AgentMailField.Body),
         maxMessages: assertPositiveOption(options.maxMessages ?? AGENT_MAIL_MAX_MESSAGES, AgentMailField.Messages),
         maxReceipts: assertPositiveOption(options.maxReceipts ?? AGENT_MAIL_MAX_RECEIPTS, AgentMailField.Receipts),
+        maxRetiredSentIds: assertPositiveOption(options.maxRetiredSentIds ?? AGENT_MAIL_MAX_RETIRED_SENT_IDS, AgentMailField.RetiredSentIds),
         maxMailboxBytes: assertDocByteOption(options.maxMailboxBytes ?? AGENT_MAIL_MAX_MAILBOX_BYTES, AgentMailField.Messages),
         maxDirectoryBytes: assertDocByteOption(options.maxDirectoryBytes ?? AGENT_MAIL_MAX_DIRECTORY_BYTES, AgentMailField.Agents),
         maxBindingsBytes: assertDocByteOption(options.maxBindingsBytes ?? AGENT_MAIL_MAX_BINDINGS_BYTES, AgentMailField.ByAddress),
@@ -285,9 +287,6 @@ export class CoreAgentMail {
       return ttlMs;
     }
     const fork = input.fork === true;
-    if (fork && caller.value.sessionKeyHash === null) {
-      return err(makeAgentMailError(AgentMailErrorKind.BindingRequired, AgentMailText.ForkBindingRequired));
-    }
     const now = this.nowFn();
     const expiresAtMs = now + ttlMs.value;
     const bindingOutcome = await casUpdateDoc(
@@ -488,16 +487,18 @@ export class CoreAgentMail {
       aliases.push({ alias: record.alias, address: record.address, generation: record.generation, status });
     }
     let pendingCount: number | undefined;
+    let ownMailboxDoc: MailboxDoc | null = null;
     if (verifiedCaller !== null) {
       const ownMailbox = await this.readMailboxDoc(verifiedCaller.address);
       if (isErr(ownMailbox)) {
         return ownMailbox;
       }
-      pendingCount = countPending(ownMailbox.value.doc);
+      ownMailboxDoc = ownMailbox.value.doc;
+      pendingCount = countPending(ownMailboxDoc);
     }
     let receipt: ReceiptLookupResult | null | undefined;
-    if (input.checkReceipt !== undefined && verifiedCaller !== null && bindingsDoc !== null) {
-      const lookup = await this.lookupSafeReceipt(dirDoc, bindingsDoc, verifiedCaller, input);
+    if (input.checkReceipt !== undefined && verifiedCaller !== null && bindingsDoc !== null && ownMailboxDoc !== null) {
+      const lookup = await this.lookupSafeReceipt(dirDoc, bindingsDoc, ownMailboxDoc, verifiedCaller, input);
       if (isErr(lookup)) {
         return lookup;
       }
@@ -606,7 +607,6 @@ export class CoreAgentMail {
     if (isErr(senderMailbox)) {
       return senderMailbox;
     }
-    // Check sender-side pinned sentReceipts BEFORE resolving @alias so retries never reroute.
     const existingPin = senderMailbox.value.doc.sentReceipts.find((item) => item.messageId === input.messageId);
     let pinned: SentReceiptRecord;
     let isRetry = false;
@@ -618,7 +618,6 @@ export class CoreAgentMail {
         toGeneration: existingPin.toGeneration,
         ...(existingPin.toAlias === undefined ? {} : { toAlias: existingPin.toAlias }),
       };
-      // Enforce allowedScopes and allowedRecipients BEFORE comparing target/payloadHash to avoid leaking an idempotency_conflict oracle.
       const accessCheck = this.validateReceiptAccessPolicy(
         bindings.value.doc,
         sender.value,
@@ -639,6 +638,10 @@ export class CoreAgentMail {
       pinned = existingPin;
       isRetry = true;
     } else {
+      const retiredId = this.retiredIdFor(sender.value.address, input.messageId);
+      if (senderMailbox.value.doc.retiredSentIds.includes(retiredId)) {
+        return err(makeAgentMailError(AgentMailErrorKind.ReplayRetired, AgentMailText.ReplayRetired(input.messageId)));
+      }
       const directory = await this.readDirectoryDoc();
       if (isErr(directory)) {
         return directory;
@@ -661,7 +664,7 @@ export class CoreAgentMail {
         return allowedCheck;
       }
       const payloadHash = this.computePayloadHash(sender.value, resolved.value.toAddress, resolved.value.toGeneration, resolved.value.toAlias, input);
-      const pinOutcome = await this.pinSentReceipt(sender.value, input, resolved.value, payloadHash);
+      const pinOutcome = await this.pinSentReceipt(sender.value, input, resolved.value, payloadHash, retiredId);
       if (isErr(pinOutcome)) {
         return pinOutcome;
       }
@@ -676,7 +679,6 @@ export class CoreAgentMail {
         toGeneration: pinned.toGeneration,
         ...(pinned.toAlias === undefined ? {} : { toAlias: pinned.toAlias }),
       };
-      // Enforce allowedScopes and allowedRecipients BEFORE reading or exposing any receipt on retry.
       const accessCheck = this.validateReceiptAccessPolicy(
         bindings.value.doc,
         sender.value,
@@ -713,7 +715,6 @@ export class CoreAgentMail {
           replyMarked,
         });
       }
-      // Finalized sentReceipt must NEVER trigger a second delivery even if recipient evicted the old receipt.
       if (pinned.cursor !== undefined && pinned.storedAtMs !== undefined) {
         return ok({
           messageId: pinned.messageId,
@@ -729,7 +730,6 @@ export class CoreAgentMail {
           replyMarked: false,
         });
       }
-      // Unfinalized pin absent from recipient mailbox: verify active recipient policy without rerouting.
       const dirForCheck = directoryDoc !== null ? ok(directoryDoc) : await this.readDirectoryOrNull();
       if (isErr(dirForCheck)) {
         return dirForCheck;
@@ -923,6 +923,10 @@ export class CoreAgentMail {
     );
   }
 
+  private retiredIdFor(senderAddress: string, messageId: string): string {
+    return computeRetiredSentId(this.workspace, senderAddress, messageId, this.hashSecret);
+  }
+
   private applyAck(
     doc: MailboxDoc,
     address: string,
@@ -932,7 +936,6 @@ export class CoreAgentMail {
     upToCursor: number | undefined,
     now: number,
   ) {
-    // Reject bare messageIds that match messages from more than one sender.
     const bareIdSet = new Set(bareMessageIds);
     for (const messageId of bareIdSet) {
       const count = doc.messages.filter((msg) => msg.messageId === messageId).length;
@@ -1068,6 +1071,7 @@ export class CoreAgentMail {
     input: SendInput,
     target: ResolvedTarget,
     payloadHash: string,
+    retiredId: string,
   ): Promise<Result<{ readonly record: SentReceiptRecord; readonly existing: boolean }, AgentMailError>> {
     const newRecord: SentReceiptRecord = {
       messageId: input.messageId,
@@ -1088,14 +1092,19 @@ export class CoreAgentMail {
           }
           return ok({ doc, result: { record: found, existing: true }, skipWrite: true });
         }
+        if (doc.retiredSentIds.includes(retiredId)) {
+          return err(makeAgentMailError(AgentMailErrorKind.ReplayRetired, AgentMailText.ReplayRetired(input.messageId)));
+        }
         const compacted = compactMailbox(
           doc,
           doc.nextCursor,
           [...doc.messages],
           [...doc.receipts],
           [...doc.sentReceipts, newRecord],
+          [...doc.retiredSentIds],
           doc.droppedAckedCount,
           this.runtime.config,
+          (id) => this.retiredIdFor(sender.address, id),
         );
         if (isErr(compacted)) {
           return compacted;
@@ -1117,12 +1126,21 @@ export class CoreAgentMail {
           return ok({ doc, result: false, skipWrite: true });
         }
         const current = doc.sentReceipts[idx];
-        // Never remove a pin that was finalized concurrently or belongs to a different payloadHash.
         if (current === undefined || current.cursor !== undefined || !safeEqualHex(current.payloadHash, payloadHash)) {
           return ok({ doc, result: false, skipWrite: true });
         }
         const nextSent = [...doc.sentReceipts.slice(0, idx), ...doc.sentReceipts.slice(idx + 1)];
-        const compacted = compactMailbox(doc, doc.nextCursor, [...doc.messages], [...doc.receipts], nextSent, doc.droppedAckedCount, this.runtime.config);
+        const compacted = compactMailbox(
+          doc,
+          doc.nextCursor,
+          [...doc.messages],
+          [...doc.receipts],
+          nextSent,
+          [...doc.retiredSentIds],
+          doc.droppedAckedCount,
+          this.runtime.config,
+          (id) => this.retiredIdFor(senderAddress, id),
+        );
         if (isErr(compacted)) {
           return ok({ doc, result: false, skipWrite: true });
         }
@@ -1148,7 +1166,17 @@ export class CoreAgentMail {
         }
         const nextSent = [...doc.sentReceipts];
         nextSent[idx] = { ...current, cursor, storedAtMs };
-        const compacted = compactMailbox(doc, doc.nextCursor, [...doc.messages], [...doc.receipts], nextSent, doc.droppedAckedCount, this.runtime.config);
+        const compacted = compactMailbox(
+          doc,
+          doc.nextCursor,
+          [...doc.messages],
+          [...doc.receipts],
+          nextSent,
+          [...doc.retiredSentIds],
+          doc.droppedAckedCount,
+          this.runtime.config,
+          (id) => this.retiredIdFor(senderAddress, id),
+        );
         if (isErr(compacted)) {
           return ok({ doc, result: false, skipWrite: true });
         }
@@ -1211,8 +1239,10 @@ export class CoreAgentMail {
           [...doc.messages, mailRecord],
           [...doc.receipts, receipt],
           [...doc.sentReceipts],
+          [...doc.retiredSentIds],
           doc.droppedAckedCount,
           this.runtime.config,
+          (id) => this.retiredIdFor(pinned.toAddress, id),
         );
         if (isErr(compacted)) {
           return compacted;
@@ -1230,7 +1260,6 @@ export class CoreAgentMail {
     answerMessageId: string,
     now: number,
   ): Promise<boolean> {
-    // Match strictly on BOTH fromAddress === recipientAddress AND messageId === replyToMessageId.
     const outcome = await casUpdateDoc(
       this.runtime,
       this.docNames.mailbox(senderAddress),
@@ -1263,7 +1292,17 @@ export class CoreAgentMail {
         if (currentReceipt !== undefined) {
           nextReceipts[receiptIdx] = promoteReceiptState(currentReceipt, MailState.Answered, now, now);
         }
-        const compacted = compactMailbox(doc, doc.nextCursor, nextMessages, nextReceipts, [...doc.sentReceipts], doc.droppedAckedCount, this.runtime.config);
+        const compacted = compactMailbox(
+          doc,
+          doc.nextCursor,
+          nextMessages,
+          nextReceipts,
+          [...doc.sentReceipts],
+          [...doc.retiredSentIds],
+          doc.droppedAckedCount,
+          this.runtime.config,
+          (id) => this.retiredIdFor(senderAddress, id),
+        );
         if (isErr(compacted)) {
           return ok({ doc, result: false, skipWrite: true });
         }
@@ -1277,6 +1316,7 @@ export class CoreAgentMail {
   private async lookupSafeReceipt(
     directory: DirectoryDoc,
     bindings: BindingsDoc,
+    ownMailbox: MailboxDoc,
     caller: BindingRecord,
     input: DiscoverInput,
   ): Promise<Result<ReceiptLookupResult | null, AgentMailError>> {
@@ -1294,6 +1334,10 @@ export class CoreAgentMail {
     const access = this.validateReceiptAccessPolicy(bindings, caller, target.value, input.allowedScopes, input.allowedRecipients);
     if (isErr(access)) {
       return access;
+    }
+    const retiredId = this.retiredIdFor(caller.address, check.messageId);
+    if (ownMailbox.retiredSentIds.includes(retiredId)) {
+      return err(makeAgentMailError(AgentMailErrorKind.ReplayRetired, AgentMailText.ReplayRetired(check.messageId)));
     }
     const recipientMailbox = await this.readMailboxDoc(target.value.toAddress);
     if (isErr(recipientMailbox)) {
@@ -1405,13 +1449,8 @@ export class CoreAgentMail {
       try {
         await subscription.close();
       } catch {
-        // Ignore close errors while tearing down subscription fallback.
       }
     }
-  }
-
-  private hashBindingToken(address: string, token: string): string {
-    return hashWithDomain(AgentMailDomain.Token, [this.workspace, address, token], this.hashSecret);
   }
 
   private generateAddress(existing: Readonly<Record<string, BindingRecord>>): string {
@@ -1425,40 +1464,27 @@ export class CoreAgentMail {
   }
 
   private verifyBinding(doc: BindingsDoc, caller: ParsedCaller, now: number, requireActive: boolean): Result<BindingRecord, AgentMailError> {
-    let record: BindingRecord | undefined;
-    if (caller.sessionKeyHash !== null) {
-      const mapped = doc.bySessionKey[caller.sessionKeyHash];
-      if (mapped === undefined) {
-        return err(makeAgentMailError(AgentMailErrorKind.Unauthorized, AgentMailText.Unauthorized));
-      }
-      const found = doc.byAddress[mapped];
-      if (found === undefined || found.sessionKeyHash === undefined || !safeEqualHex(found.sessionKeyHash, caller.sessionKeyHash)) {
-        return err(makeAgentMailError(AgentMailErrorKind.Unauthorized, AgentMailText.Unauthorized));
-      }
-      if (caller.address !== null && caller.address !== found.address) {
-        return err(makeAgentMailError(AgentMailErrorKind.Unauthorized, AgentMailText.Unauthorized));
-      }
-      record = found;
-    } else if (caller.address !== null && caller.bindingToken !== null) {
-      const found = doc.byAddress[caller.address];
-      if (found === undefined) {
-        return err(makeAgentMailError(AgentMailErrorKind.Unauthorized, AgentMailText.Unauthorized));
-      }
-      if (!safeEqualHex(found.tokenHash, this.hashBindingToken(found.address, caller.bindingToken))) {
-        return err(makeAgentMailError(AgentMailErrorKind.Unauthorized, AgentMailText.Unauthorized));
-      }
-      record = found;
-    }
-    if (record === undefined || record.scope !== caller.scope) {
+    const mapped = doc.bySessionKey[caller.sessionKeyHash];
+    if (mapped === undefined) {
       return err(makeAgentMailError(AgentMailErrorKind.Unauthorized, AgentMailText.Unauthorized));
     }
-    if (record.revokedAtMs !== undefined) {
+    const found = doc.byAddress[mapped];
+    if (found === undefined || found.sessionKeyHash === undefined || !safeEqualHex(found.sessionKeyHash, caller.sessionKeyHash)) {
+      return err(makeAgentMailError(AgentMailErrorKind.Unauthorized, AgentMailText.Unauthorized));
+    }
+    if (caller.address !== null && caller.address !== found.address) {
+      return err(makeAgentMailError(AgentMailErrorKind.Unauthorized, AgentMailText.Unauthorized));
+    }
+    if (found.scope !== caller.scope) {
+      return err(makeAgentMailError(AgentMailErrorKind.Unauthorized, AgentMailText.Unauthorized));
+    }
+    if (found.revokedAtMs !== undefined) {
       return err(makeAgentMailError(AgentMailErrorKind.BindingRevoked, AgentMailText.BindingRevoked));
     }
-    if (requireActive && record.expiresAtMs <= now) {
+    if (requireActive && found.expiresAtMs <= now) {
       return err(makeAgentMailError(AgentMailErrorKind.BindingExpired, AgentMailText.BindingExpired));
     }
-    return ok(record);
+    return ok(found);
   }
 
   private applyEnroll(
@@ -1468,14 +1494,6 @@ export class CoreAgentMail {
     now: number,
     expiresAtMs: number,
   ): Result<{ readonly doc: BindingsDoc; readonly result: { readonly record: BindingRecord; readonly resumed: boolean } }, AgentMailError> {
-    if (caller.sessionKeyHash === null) {
-      const verified = this.verifyBinding(doc, caller, now, false);
-      if (isErr(verified)) {
-        return verified;
-      }
-      const updated: BindingRecord = { ...verified.value, updatedAtMs: now, expiresAtMs };
-      return ok({ doc: { ...doc, byAddress: { ...doc.byAddress, [updated.address]: updated } }, result: { record: updated, resumed: true } });
-    }
     const existingAddress = doc.bySessionKey[caller.sessionKeyHash];
     if (existingAddress !== undefined) {
       const existing = doc.byAddress[existingAddress];
@@ -1498,7 +1516,6 @@ export class CoreAgentMail {
       const detachedOld: BindingRecord = {
         address: existing.address,
         scope: existing.scope,
-        tokenHash: existing.tokenHash,
         generation: existing.generation,
         createdAtMs: existing.createdAtMs,
         updatedAtMs: now,
@@ -1507,12 +1524,10 @@ export class CoreAgentMail {
         ...(existing.forkedFrom === undefined ? {} : { forkedFrom: existing.forkedFrom }),
       };
       const newAddress = this.generateAddress(doc.byAddress);
-      const tokenSource = caller.bindingToken ?? this.randomBytesFn(AGENT_MAIL_NONCE_RANDOM_BYTES).toString(HEX_ENCODING);
       const forkedRecord: BindingRecord = {
         address: newAddress,
         scope: caller.scope,
         sessionKeyHash: caller.sessionKeyHash,
-        tokenHash: this.hashBindingToken(newAddress, tokenSource),
         generation: AGENT_MAIL_INITIAL_GENERATION,
         createdAtMs: now,
         updatedAtMs: now,
@@ -1532,12 +1547,10 @@ export class CoreAgentMail {
       return err(makeAgentMailError(AgentMailErrorKind.Unauthorized, AgentMailText.Unauthorized));
     }
     const newAddress = this.generateAddress(doc.byAddress);
-    const tokenSource = caller.bindingToken ?? this.randomBytesFn(AGENT_MAIL_NONCE_RANDOM_BYTES).toString(HEX_ENCODING);
     const created: BindingRecord = {
       address: newAddress,
       scope: caller.scope,
       sessionKeyHash: caller.sessionKeyHash,
-      tokenHash: this.hashBindingToken(newAddress, tokenSource),
       generation: AGENT_MAIL_INITIAL_GENERATION,
       createdAtMs: now,
       updatedAtMs: now,

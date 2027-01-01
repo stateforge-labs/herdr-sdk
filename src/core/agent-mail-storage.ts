@@ -1,5 +1,3 @@
-// Role: CoreDocStore loading/saving, schema/backend error mapping, jittered CAS retry loops, and bounded mailbox compaction.
-// Informs HERDR-ADR-0021 (strings live in agent-mail-constants.ts).
 import {
   AGENT_MAIL_SCHEMA_VERSION,
   AgentMailErrorKind,
@@ -81,10 +79,13 @@ export function compactMailbox(
   messages: MailRecord[],
   receipts: ReceiptRecord[],
   sentReceipts: SentReceiptRecord[],
+  retiredSentIds: string[],
   droppedAckedCount: number,
   config: ResolvedAgentMailConfig,
+  retireMessageId: (messageId: string) => string,
 ): Result<{ readonly doc: MailboxDoc; readonly json: HcJsonValue }, AgentMailError> {
   let dropped = droppedAckedCount;
+  const retiredSet = new Set(retiredSentIds);
   const evictOneMessage = (): boolean => {
     const idx = messages.findIndex((msg) => msg.state !== MailState.Stored);
     if (idx < 0) {
@@ -113,7 +114,14 @@ export function compactMailbox(
     if (idx < 0) {
       return false;
     }
-    sentReceipts.splice(idx, 1);
+    const [evicted] = sentReceipts.splice(idx, 1);
+    if (evicted !== undefined) {
+      const digest = retireMessageId(evicted.messageId);
+      if (!retiredSet.has(digest)) {
+        retiredSet.add(digest);
+        retiredSentIds.push(digest);
+      }
+    }
     return true;
   };
   while (messages.length > config.maxMessages) {
@@ -130,6 +138,12 @@ export function compactMailbox(
     if (!evictOneSentReceipt()) {
       return err(makeAgentMailError(AgentMailErrorKind.MailboxFull, AgentMailText.MailboxFull));
     }
+    if (retiredSentIds.length > config.maxRetiredSentIds) {
+      return err(makeAgentMailError(AgentMailErrorKind.MailboxFull, AgentMailText.MailboxFull));
+    }
+  }
+  if (retiredSentIds.length > config.maxRetiredSentIds) {
+    return err(makeAgentMailError(AgentMailErrorKind.MailboxFull, AgentMailText.MailboxFull));
   }
   const buildCandidate = (): MailboxDoc => {
     const first = messages[0];
@@ -143,12 +157,16 @@ export function compactMailbox(
       messages,
       receipts,
       sentReceipts,
+      retiredSentIds,
     };
   };
   let candidate = buildCandidate();
   let encoded = JSON.stringify(candidate);
   while (utf8Bytes(encoded) > config.maxMailboxBytes) {
     if (!evictOneMessage() && !evictOneReceipt() && !evictOneSentReceipt()) {
+      return err(makeAgentMailError(AgentMailErrorKind.MailboxFull, AgentMailText.MailboxFull));
+    }
+    if (retiredSentIds.length > config.maxRetiredSentIds) {
       return err(makeAgentMailError(AgentMailErrorKind.MailboxFull, AgentMailText.MailboxFull));
     }
     candidate = buildCandidate();

@@ -1,5 +1,3 @@
-// Role: doc-name, address, alias, caller, and document validation plus domain-separated hashing and constant-time comparison for CoreAgentMail.
-// Informs HERDR-ADR-0021 (strings live in agent-mail-constants.ts).
 import { Buffer } from 'node:buffer';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import {
@@ -13,6 +11,7 @@ import {
   AGENT_MAIL_MAX_LABEL_BYTES,
   AGENT_MAIL_MAX_SCOPE_BYTES,
   AGENT_MAIL_MAX_SESSION_BYTES,
+  AGENT_MAIL_RETIRED_ID_HEX_LEN,
   AGENT_MAIL_SCHEMA_VERSION,
   AGENT_MAIL_WORKSPACE_HASH_LEN,
   AgentMailDomain,
@@ -78,12 +77,16 @@ export function utf8Bytes(text: string): number {
 }
 
 export function hashWithDomain(domain: string, parts: readonly string[], secret?: string): string {
-  const hasher = secret !== undefined && secret.length > 0
+  const hasher = secret !== undefined
     ? createHmac(HASH_ALGORITHM, secret)
     : createHash(HASH_ALGORITHM);
   const encodedParts = [domain, ...parts].map((part) => String(utf8Bytes(part)) + LENGTH_SEPARATOR + part);
   hasher.update(encodedParts.join(NUL_SEPARATOR), UTF8_ENCODING);
   return hasher.digest(HEX_ENCODING);
+}
+
+export function computeRetiredSentId(workspace: string, senderAddress: string, messageId: string, secret?: string): string {
+  return hashWithDomain(AgentMailDomain.RetiredSent, [workspace, senderAddress, messageId], secret).slice(0, AGENT_MAIL_RETIRED_ID_HEX_LEN);
 }
 
 export function safeEqualHex(expectedHex: string, actualHex: string): boolean {
@@ -97,6 +100,26 @@ export function safeEqualHex(expectedHex: string, actualHex: string): boolean {
 
 export function isValidBoundedText(value: unknown, maxBytes: number): value is string {
   return isString(value) && value.length > 0 && !AgentMailPattern.ControlChars.test(value) && utf8Bytes(value) <= maxBytes;
+}
+
+function isValidSessionText(value: unknown): value is string {
+  return (
+    isString(value) &&
+    value.length > 0 &&
+    value === value.trim() &&
+    !AgentMailPattern.ControlChars.test(value) &&
+    utf8Bytes(value) <= AGENT_MAIL_MAX_SESSION_BYTES
+  );
+}
+
+export function validateHashSecret(secret: string | undefined): string | undefined {
+  if (secret === undefined) {
+    return undefined;
+  }
+  if (!isString(secret) || secret.length === 0 || secret !== secret.trim() || AgentMailPattern.ControlChars.test(secret)) {
+    throw new Error(AgentMailText.InvalidHashSecret);
+  }
+  return secret;
 }
 
 export function isValidCoreDocName(name: string): boolean {
@@ -177,14 +200,17 @@ export function parseCallerIdentity(
   if (!isPlainRecord(caller) || !isValidBoundedText(caller.scope, AGENT_MAIL_MAX_SCOPE_BYTES)) {
     return err(makeAgentMailError(AgentMailErrorKind.InvalidInput, AgentMailText.InvalidScope));
   }
+  if (Object.hasOwn(caller, AgentMailField.BindingToken)) {
+    return err(makeAgentMailError(AgentMailErrorKind.InvalidInput, AgentMailText.BindingTokenRemoved));
+  }
   let sessionKeyHash: string | null = null;
   if (caller.sessionKey !== undefined) {
-    if (!isValidBoundedText(caller.sessionKey, AGENT_MAIL_MAX_SESSION_BYTES)) {
+    if (!isValidSessionText(caller.sessionKey)) {
       return err(makeAgentMailError(AgentMailErrorKind.InvalidInput, AgentMailText.InvalidSessionValue));
     }
     sessionKeyHash = hashWithDomain(AgentMailDomain.Session, [workspace, caller.scope, caller.sessionKey], hashSecret);
   } else if (caller.bindingHandle !== undefined) {
-    if (!isValidBoundedText(caller.bindingHandle, AGENT_MAIL_MAX_SESSION_BYTES)) {
+    if (!isValidSessionText(caller.bindingHandle)) {
       return err(makeAgentMailError(AgentMailErrorKind.InvalidInput, AgentMailText.InvalidSessionValue));
     }
     sessionKeyHash = hashWithDomain(AgentMailDomain.Handle, [workspace, caller.scope, caller.bindingHandle], hashSecret);
@@ -196,17 +222,10 @@ export function parseCallerIdentity(
     }
     address = caller.address;
   }
-  let bindingToken: string | null = null;
-  if (caller.bindingToken !== undefined) {
-    if (!isValidBoundedText(caller.bindingToken, AGENT_MAIL_MAX_SESSION_BYTES)) {
-      return err(makeAgentMailError(AgentMailErrorKind.InvalidInput, AgentMailText.InvalidTokenValue));
-    }
-    bindingToken = caller.bindingToken;
-  }
-  if (sessionKeyHash === null && (address === null || bindingToken === null)) {
+  if (sessionKeyHash === null) {
     return err(makeAgentMailError(AgentMailErrorKind.BindingRequired, AgentMailText.BindingRequired));
   }
-  return ok({ scope: caller.scope, sessionKeyHash, address, bindingToken });
+  return ok({ scope: caller.scope, sessionKeyHash, address });
 }
 
 export function parseOptionalLabel(label: string | undefined): Result<string | undefined, AgentMailError> {
@@ -267,6 +286,7 @@ export function emptyMailbox(address: string): MailboxDoc {
     messages: [],
     receipts: [],
     sentReceipts: [],
+    retiredSentIds: [],
   };
 }
 
@@ -378,7 +398,6 @@ function parseBindingRecord(key: string, raw: unknown): Result<BindingRecord, Ag
   const address = raw[AgentMailField.Address];
   const scope = raw[AgentMailField.Scope];
   const sessionKeyHash = raw[AgentMailField.SessionKeyHash];
-  const tokenHash = raw[AgentMailField.TokenHash];
   const generation = raw[AgentMailField.Generation];
   const createdAtMs = raw[AgentMailField.CreatedAtMs];
   const updatedAtMs = raw[AgentMailField.UpdatedAtMs];
@@ -390,8 +409,6 @@ function parseBindingRecord(key: string, raw: unknown): Result<BindingRecord, Ag
     !isString(scope) ||
     scope.length === 0 ||
     (sessionKeyHash !== undefined && (!isString(sessionKeyHash) || !AgentMailPattern.HexDigest.test(sessionKeyHash))) ||
-    !isString(tokenHash) ||
-    !AgentMailPattern.HexDigest.test(tokenHash) ||
     !isSafePosInt(generation) ||
     !isSafeNonNegInt(createdAtMs) ||
     !isSafeNonNegInt(updatedAtMs) ||
@@ -405,7 +422,6 @@ function parseBindingRecord(key: string, raw: unknown): Result<BindingRecord, Ag
     address,
     scope,
     ...(sessionKeyHash === undefined ? {} : { sessionKeyHash }),
-    tokenHash,
     generation,
     createdAtMs,
     updatedAtMs,
@@ -616,13 +632,15 @@ export function parseMailboxDoc(raw: unknown, expectedAddress: string): Result<M
   const rawMessages = doc[AgentMailField.Messages];
   const rawReceipts = doc[AgentMailField.Receipts];
   const rawSentReceipts = doc[AgentMailField.SentReceipts] ?? [];
+  const rawRetiredSentIds = doc[AgentMailField.RetiredSentIds] ?? [];
   if (
     !isSafePosInt(nextCursor) ||
     !isSafePosInt(oldestRetainedCursor) ||
     !isSafeNonNegInt(droppedAckedCount) ||
     !Array.isArray(rawMessages) ||
     !Array.isArray(rawReceipts) ||
-    !Array.isArray(rawSentReceipts)
+    !Array.isArray(rawSentReceipts) ||
+    !Array.isArray(rawRetiredSentIds)
   ) {
     return err(makeAgentMailError(AgentMailErrorKind.CorruptState, AgentMailText.CorruptDoc(AgentMailField.Messages)));
   }
@@ -650,6 +668,13 @@ export function parseMailboxDoc(raw: unknown, expectedAddress: string): Result<M
     }
     sentReceipts.push(parsed.value);
   }
+  const retiredSentIds: string[] = [];
+  for (const item of rawRetiredSentIds) {
+    if (!isString(item) || !AgentMailPattern.RetiredSentId.test(item)) {
+      return err(makeAgentMailError(AgentMailErrorKind.CorruptState, AgentMailText.CorruptDoc(AgentMailField.RetiredSentIds)));
+    }
+    retiredSentIds.push(item);
+  }
   return ok({
     schemaVersion: AGENT_MAIL_SCHEMA_VERSION,
     address: expectedAddress,
@@ -659,5 +684,6 @@ export function parseMailboxDoc(raw: unknown, expectedAddress: string): Result<M
     messages,
     receipts,
     sentReceipts,
+    retiredSentIds,
   });
 }

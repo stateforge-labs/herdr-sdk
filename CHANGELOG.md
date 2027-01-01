@@ -11,7 +11,7 @@ versions follow semver, below 1.0.0 a minor may break.
 
 - The main entry exports `resolveSocketPath` and `SocketPathOptions` for TUI discovery before connecting.
 - `./core` supports server-side `all` and `labels` filters on `CoreTerminals.list`, optional `caller` on `get` and `read`, and an explicit environment for `hcCoreSocketPath`.
-- `./core`: `CoreDocStore` (implemented directly by `CoreDocs`) and `CoreAgentMail` for versioned, bounded, compare-and-set runtime agent addressing and mailboxes over Core documents and optional `CoreEvents`, with compact `a.` doc names (`<= 32` chars), `CORE_AGENT_DOC_PREFIX`, `CORE_DOC_MAX_NAME_LENGTH`, `isValidCoreDocName`, `isCoreAgentDocName`, `agentMailDocNames`, `AgentMailStatus`, `MailState`, and `AgentMailErrorKind`.
+- `./core`: `CoreDocStore` (implemented directly by `CoreDocs`) and `CoreAgentMail` for versioned, bounded, compare-and-set runtime agent addressing and mailboxes over Core documents and optional `CoreEvents`, using trusted host `sessionKey`/`bindingHandle` metadata (no `bindingToken` login path or `tokenHash`), compact `a.` doc names (`<= 32` chars), bounded `retiredSentIds` replay tombstones (`replay_retired` on retired retries, `mailbox_full` before dropping tombstones, `enroll({ fork: true })` recovery), `CORE_AGENT_DOC_PREFIX`, `CORE_DOC_MAX_NAME_LENGTH`, `isValidCoreDocName`, `isCoreAgentDocName`, `agentMailDocNames`, `AgentMailStatus`, `MailState`, and `AgentMailErrorKind`.
 
 ### Fixed
 

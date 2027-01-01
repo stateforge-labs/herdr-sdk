@@ -1,6 +1,4 @@
-// Role: focused unit and socket-backed tests for CoreAgentMail, CoreDocStore, compact Core doc naming, CAS retries, isolation, bounds, cursor pagination, and event wakeups.
 import { test } from 'node:test';
-import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import {
   AGENT_MAIL_SCHEMA_VERSION,
@@ -24,6 +22,7 @@ import {
 } from '../../src/core.ts';
 import type {
   BindingsDoc,
+  CallerIdentity,
   CoreDocStore,
   CoreEventFeed,
   DirectoryDoc,
@@ -154,14 +153,43 @@ test('compact Core doc names enforce exact Core 0.1.23 rules and narrow agent-do
   assert.ok(isErr(agentMailDocNames('Invalid.Workspace')));
 });
 
-test('enrollment requires verifiable binding, emits no reusable token, and hides secrets from public directory', async () => {
+test('enrollment requires trusted host metadata, rejects bindingToken and weak secrets, and hides secrets from public directory', async () => {
   const store = new MemoryDocStore();
   const clock = createClock();
+  for (const badSecret of ['', '   ', ' lead', 'trail ', 'bad\nsecret']) {
+    assert.throws(() => createMail(store, { hashSecret: badSecret }));
+  }
+
   const mail = createMail(store, { now: clock.now, hashSecret: 'test-hmac-secret' });
 
-  const missing = await mail.enroll({ caller: { scope: 'team-a' } });
+  const missing = await mail.enroll({ caller: { scope: 'scope-one' } });
   assert.ok(isErr(missing));
   assert.equal(missing.error.kind, AgentMailErrorKind.BindingRequired);
+
+  const addressOnly = await mail.enroll({ caller: { scope: 'scope-one', address: 'ag_0123456789abcdef' } });
+  assert.ok(isErr(addressOnly));
+  assert.equal(addressOnly.error.kind, AgentMailErrorKind.BindingRequired);
+
+  const runtimeToken = await mail.enroll({
+    caller: { scope: 'scope-one', sessionKey: 'sess-ok', bindingToken: 'tok-forbidden' } as unknown as CallerIdentity,
+  });
+  assert.ok(isErr(runtimeToken));
+  assert.equal(runtimeToken.error.kind, AgentMailErrorKind.InvalidInput);
+
+  const emptyRuntimeToken = await mail.enroll({
+    caller: { scope: 'scope-one', sessionKey: 'sess-ok', bindingToken: '' } as unknown as CallerIdentity,
+  });
+  assert.ok(isErr(emptyRuntimeToken));
+  assert.equal(emptyRuntimeToken.error.kind, AgentMailErrorKind.InvalidInput);
+
+  for (const badSession of ['', '   ', ' lead', 'trail ', 'has\nnewline']) {
+    const badRes = await mail.enroll({ caller: { scope: 'scope-one', sessionKey: badSession } });
+    assert.ok(isErr(badRes));
+    assert.equal(badRes.error.kind, AgentMailErrorKind.InvalidInput);
+    const badHandle = await mail.enroll({ caller: { scope: 'scope-one', bindingHandle: badSession } });
+    assert.ok(isErr(badHandle));
+    assert.equal(badHandle.error.kind, AgentMailErrorKind.InvalidInput);
+  }
 
   const rawSession = 'raw-thread-secret-id-001';
   const rawHandle = 'raw-launch-handle-002';
@@ -193,24 +221,11 @@ test('enrollment requires verifiable binding, emits no reusable token, and hides
   assert.ok(!rawBindings.includes(rawSession));
   assert.ok(!rawBindings.includes(rawHandle));
   assert.ok(!rawBindings.includes('test-hmac-secret'));
-});
+  assert.ok(!rawBindings.includes('tokenHash'));
 
-test('constant-time bindingToken verification enforces exact token and scope match', async () => {
-  const store = new MemoryDocStore();
-  const mail = createMail(store);
-  const bindingToken = randomUUID();
-  const enrolled = must(await mail.enroll({ caller: { scope: 'scope-x', sessionKey: 'sess-x', bindingToken } }));
-  const address = enrolled.address;
-
-  assert.ok(isOk(await mail.readInbox({ caller: { scope: 'scope-x', address, bindingToken } })));
-
-  const badToken = await mail.readInbox({ caller: { scope: 'scope-x', address, bindingToken: randomUUID() } });
-  assert.ok(isErr(badToken));
-  assert.equal(badToken.error.kind, AgentMailErrorKind.Unauthorized);
-
-  const wrongScope = await mail.readInbox({ caller: { scope: 'scope-y', address, bindingToken } });
-  assert.ok(isErr(wrongScope));
-  assert.equal(wrongScope.error.kind, AgentMailErrorKind.Unauthorized);
+  const noSecretMail = createMail(new MemoryDocStore(), { now: clock.now });
+  const plainEnrolled = must(await noSecretMail.enroll({ caller: { scope: 'scope-plain', bindingHandle: 'handle-plain' } }));
+  assert.equal(plainEnrolled.generation, 1);
 });
 
 test('resume preserves mail, fork detaches old sessionKey and isolates mail, expiry and revocation block access', async () => {
@@ -300,7 +315,6 @@ test('coordinator-only aliases, pinned alias retry, scope enforcement, and safe 
   assert.ok(isErr(stale));
   assert.equal(stale.error.kind, AgentMailErrorKind.StaleBinding);
 
-  // Pin recipient on send before delivery fails transiently; repoint @lead, then retry MUST NOT reroute to a2.
   must(await mail.setAlias({ alias: '@lead', address: a1.address, coordinatorAuthorized: true }));
   store.failOnceOnSet.set(mail.docNames.mailbox(a1.address), unknown({ why: 'timeout', after: duration(10) }));
   const firstAttempt = await mail.send({
@@ -324,7 +338,6 @@ test('coordinator-only aliases, pinned alias retry, scope enforcement, and safe 
   assert.equal(retry.duplicate, false);
   assert.equal(must(await mail.readInbox({ caller: { scope: 'team-a', sessionKey: 'a2' } })).messages.length, 0);
 
-  // Retrying again with same @lead after repoint returns duplicate receipt for a1.
   const retryDup = must(await mail.send({
     caller: { scope: 'team-a', sessionKey: 'a2' },
     to: '@lead',
@@ -335,7 +348,6 @@ test('coordinator-only aliases, pinned alias retry, scope enforcement, and safe 
   assert.equal(retryDup.toAddress, a1.address);
   assert.equal(retryDup.duplicate, true);
 
-  // Ack a1's message and evict it by sending another message; receipt state stays 'acknowledged'.
   must(await mail.ack({ caller: { scope: 'team-a', sessionKey: 'a1' }, cursors: [1] }));
   must(await mail.send({
     caller: { scope: 'team-a', sessionKey: 'a2' },
@@ -353,7 +365,6 @@ test('coordinator-only aliases, pinned alias retry, scope enforcement, and safe 
   assert.equal('body' in (senderCheck.receipt ?? {}), false);
   assert.equal('payloadHash' in (senderCheck.receipt ?? {}), false);
 
-  // Cross-scope send and receipt lookup fail closed by default.
   const crossDenied = await mail.send({
     caller: { scope: 'team-a', sessionKey: 'a1' },
     to: b1.address,
@@ -408,11 +419,9 @@ test('scoped replyTo matching, unambiguous ack, and monotonicity', async () => {
   const bob = must(await mail.enroll({ caller: { scope: 'team', sessionKey: 'bob' } }));
   const carol = must(await mail.enroll({ caller: { scope: 'team', sessionKey: 'carol' } }));
 
-  // Both bob and carol send messageId '1' to alice.
   must(await mail.send({ caller: { scope: 'team', sessionKey: 'bob' }, to: alice.address, messageId: '1', kind: 'request', body: 'from bob' }));
   must(await mail.send({ caller: { scope: 'team', sessionKey: 'carol' }, to: alice.address, messageId: '1', kind: 'request', body: 'from carol' }));
 
-  // Alice replies to carol with replyTo: '1' — only carol's message becomes answered.
   clock.advance(10);
   const reply = must(await mail.send({
     caller: { scope: 'team', sessionKey: 'alice' },
@@ -430,7 +439,6 @@ test('scoped replyTo matching, unambiguous ack, and monotonicity', async () => {
   assert.equal(aliceInbox.messages[1]?.fromAddress, carol.address);
   assert.equal(aliceInbox.messages[1]?.state, MailState.Answered);
 
-  // Bare messageIds: ['1'] must fail with ambiguous_message_id.
   const ambiguous = await mail.ack({ caller: { scope: 'team', sessionKey: 'alice' }, messageIds: ['1'] });
   assert.ok(isErr(ambiguous));
   assert.equal(ambiguous.error.kind, AgentMailErrorKind.AmbiguousMessageId);
@@ -439,7 +447,6 @@ test('scoped replyTo matching, unambiguous ack, and monotonicity', async () => {
   assert.ok(isErr(invalidBareId));
   assert.equal(invalidBareId.error.kind, AgentMailErrorKind.InvalidInput);
 
-  // Scoped ack targets only bob's '1' and never downgrades carol's answered message.
   const ackBob = must(await mail.ack({
     caller: { scope: 'team', sessionKey: 'alice' },
     scopedMessages: [{ fromAddress: bob.address, messageId: '1' }],
@@ -575,7 +582,6 @@ test('bounded eviction drops only acked mail, keeps monotonic cursors, and refus
   assert.ok(isErr(overflow));
   assert.equal(overflow.error.kind, AgentMailErrorKind.MailboxFull);
 
-  // Definitive pre-write failure (mailbox_full) removed the unfinalized pin, so a new payload on u3 is allowed after acking u1.
   must(await mail.ack({ caller: { scope: 'team', sessionKey: 'dst' }, upToCursor: 1 }));
   const third = must(await mail.send({
     caller: { scope: 'team', sessionKey: 'src' },
@@ -744,7 +750,6 @@ test('sentReceipts free capacity on mailbox_full, never redeliver evicted finali
   const c = must(await mail.enroll({ caller: { scope: 'scope-a', sessionKey: 'c' } }));
   const d = must(await mail.enroll({ caller: { scope: 'scope-d', sessionKey: 'd' } }));
 
-  // 1. Definitive pre-write failures (mailbox_full) free unfinalized sender sentReceipts so A can still send to C.
   const first = must(await mail.send({ caller: { scope: 'scope-a', sessionKey: 'a' }, to: b.address, messageId: 'first', kind: 'note', body: 'one' }));
   assert.equal(first.cursor, 1);
 
@@ -756,7 +761,6 @@ test('sentReceipts free capacity on mailbox_full, never redeliver evicted finali
   const toC = must(await mail.send({ caller: { scope: 'scope-a', sessionKey: 'a' }, to: c.address, messageId: 'to-c', kind: 'note', body: 'ok' }));
   assert.equal(toC.toAddress, c.address);
 
-  // 2. Evicting recipient B's finalized receipt must NEVER cause a second delivery on retry.
   must(await mail.ack({ caller: { scope: 'scope-a', sessionKey: 'b' }, cursors: [1] }));
   for (const id of ['ev-2', 'ev-3']) {
     must(await mail.send({ caller: { scope: 'scope-a', sessionKey: 'c' }, to: b.address, messageId: id, kind: 'note', body: id }));
@@ -778,7 +782,6 @@ test('sentReceipts free capacity on mailbox_full, never redeliver evicted finali
   assert.equal(retryEvicted.replyMarked, false);
   assert.equal(must(await mail.readInbox({ caller: { scope: 'scope-a', sessionKey: 'b' } })).pendingCount, 0);
 
-  // 3. Retry must enforce allowedScopes and allowedRecipients BEFORE returning any receipt.
   must(await mail.send({
     caller: { scope: 'scope-a', sessionKey: 'a' },
     to: d.address,
@@ -808,4 +811,75 @@ test('sentReceipts free capacity on mailbox_full, never redeliver evicted finali
   });
   assert.ok(isErr(allowlistBlockedRetry));
   assert.equal(allowlistBlockedRetry.error.kind, AgentMailErrorKind.RecipientForbidden);
+});
+
+test('retiredSentIds tombstones block replay across eviction and alias reassignment, fail closed at capacity, and recover via fork', async () => {
+  const store = new MemoryDocStore();
+  const mail = createMail(store, { maxMessages: 1, maxReceipts: 1, maxRetiredSentIds: 2 });
+  const a = must(await mail.enroll({ caller: { scope: 'team', sessionKey: 'a' } }));
+  const b = must(await mail.enroll({ caller: { scope: 'team', sessionKey: 'b' } }));
+  const c = must(await mail.enroll({ caller: { scope: 'team', sessionKey: 'c' } }));
+  must(await mail.setAlias({ alias: '@lead', address: b.address, coordinatorAuthorized: true }));
+
+  must(await mail.send({ caller: { scope: 'team', sessionKey: 'a' }, to: '@lead', messageId: 'r1', kind: 'note', body: 'one' }));
+  must(await mail.ack({ caller: { scope: 'team', sessionKey: 'b' }, cursors: [1] }));
+  must(await mail.send({ caller: { scope: 'team', sessionKey: 'c' }, to: b.address, messageId: 'r-other', kind: 'note', body: 'evict-b' }));
+
+  must(await mail.send({ caller: { scope: 'team', sessionKey: 'a' }, to: c.address, messageId: 'r2', kind: 'note', body: 'two' }));
+  const senderAfterEvict = store.docs.get(mail.docNames.mailbox(a.address))?.value as unknown as MailboxDoc;
+  assert.equal(senderAfterEvict.retiredSentIds.length, 1);
+  assert.match(senderAfterEvict.retiredSentIds[0] ?? '', /^[0-9a-f]{24}$/);
+
+  must(await mail.setAlias({ alias: '@lead', address: c.address, coordinatorAuthorized: true }));
+  const replay = await mail.send({ caller: { scope: 'team', sessionKey: 'a' }, to: '@lead', messageId: 'r1', kind: 'note', body: 'one' });
+  assert.ok(isErr(replay));
+  assert.equal(replay.error.kind, AgentMailErrorKind.ReplayRetired);
+  assert.equal(must(await mail.readInbox({ caller: { scope: 'team', sessionKey: 'c' } })).messages.length, 1);
+
+  const checkRetired = await mail.discover({
+    caller: { scope: 'team', sessionKey: 'a' },
+    checkReceipt: { recipient: '@lead', messageId: 'r1' },
+  });
+  assert.ok(isErr(checkRetired));
+  assert.equal(checkRetired.error.kind, AgentMailErrorKind.ReplayRetired);
+
+  must(await mail.ack({ caller: { scope: 'team', sessionKey: 'c' }, cursors: [1] }));
+  must(await mail.send({ caller: { scope: 'team', sessionKey: 'a' }, to: c.address, messageId: 'r3', kind: 'note', body: 'three' }));
+  must(await mail.ack({ caller: { scope: 'team', sessionKey: 'c' }, cursors: [2] }));
+  const beforeFull = [...(store.docs.get(mail.docNames.mailbox(a.address))?.value as unknown as MailboxDoc).retiredSentIds];
+  assert.equal(beforeFull.length, 2);
+  const fullTombstones = await mail.send({ caller: { scope: 'team', sessionKey: 'a' }, to: c.address, messageId: 'r4', kind: 'note', body: 'four' });
+  assert.ok(isErr(fullTombstones));
+  assert.equal(fullTombstones.error.kind, AgentMailErrorKind.MailboxFull);
+  const retainedAfterFull = store.docs.get(mail.docNames.mailbox(a.address))?.value as unknown as MailboxDoc;
+  assert.deepEqual(retainedAfterFull.retiredSentIds, beforeFull);
+
+  const forked = must(await mail.enroll({ caller: { scope: 'team', sessionKey: 'a' }, fork: true }));
+  assert.notEqual(forked.address, a.address);
+  const afterFork = must(await mail.send({ caller: { scope: 'team', sessionKey: 'a' }, to: c.address, messageId: 'r1', kind: 'note', body: 'fresh-after-fork' }));
+  assert.equal(afterFork.fromAddress, forked.address);
+
+  const byteStore = new MemoryDocStore();
+  const byteMail = createMail(byteStore, { maxMessages: 1, maxReceipts: 10, maxRetiredSentIds: 100, maxMailboxBytes: 1_024 });
+  const ba = must(await byteMail.enroll({ caller: { scope: 'team', sessionKey: 'ba' } }));
+  const bb = must(await byteMail.enroll({ caller: { scope: 'team', sessionKey: 'bb' } }));
+  let hitByteFull = false;
+  let lastTombstones: string[] = [];
+  for (let i = 1; i <= 50; i += 1) {
+    const res = await byteMail.send({ caller: { scope: 'team', sessionKey: 'ba' }, to: bb.address, messageId: `b${i}`, kind: 'note', body: 'x' });
+    if (isErr(res)) {
+      assert.equal(res.error.kind, AgentMailErrorKind.MailboxFull);
+      hitByteFull = true;
+      break;
+    }
+    must(await byteMail.ack({ caller: { scope: 'team', sessionKey: 'bb' }, upToCursor: i }));
+    lastTombstones = [...(byteStore.docs.get(byteMail.docNames.mailbox(ba.address))?.value as unknown as MailboxDoc).retiredSentIds];
+  }
+  assert.equal(hitByteFull, true);
+  assert.ok(lastTombstones.length >= 1);
+  const afterByteFull = byteStore.docs.get(byteMail.docNames.mailbox(ba.address))?.value as unknown as MailboxDoc;
+  assert.deepEqual(afterByteFull.retiredSentIds, lastTombstones);
+  const byteReplay = await byteMail.send({ caller: { scope: 'team', sessionKey: 'ba' }, to: bb.address, messageId: 'b1', kind: 'note', body: 'x' });
+  assert.ok(isErr(byteReplay));
+  assert.equal(byteReplay.error.kind, AgentMailErrorKind.ReplayRetired);
 });
