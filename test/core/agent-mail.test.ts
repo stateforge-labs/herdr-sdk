@@ -35,6 +35,7 @@ import type {
   MailboxDoc,
   Unknown,
 } from '../../src/core.ts';
+import { computeRetiredReceivedId } from '../../src/core/agent-mail-validation.ts';
 import { AsyncQueue } from '../../src/core/kernel.ts';
 import { FakeFault } from '../../src/core/test-kit/fake-core.ts';
 import { setupTest } from '../../src/core/test-kit/setup-test.ts';
@@ -402,9 +403,43 @@ test('coordinator-only aliases, pinned alias retry, scope enforcement, and safe 
   assert.ok(isErr(anonReceipt));
   assert.equal(anonReceipt.error.kind, AgentMailErrorKind.BindingRequired);
 
-  const anonDir = must(await mail.discover({ allowedScopes: ['team-a'] }));
-  assert.equal(anonDir.pendingCount, undefined);
-  assert.equal(anonDir.agents.length, 2);
+  const anonDir = await mail.discover({ allowedScopes: ['team-a'] });
+  assert.ok(isErr(anonDir));
+  assert.equal(anonDir.error.kind, AgentMailErrorKind.BindingRequired);
+
+  const unscopedDir = must(await mail.discover());
+  assert.equal(unscopedDir.pendingCount, undefined);
+  assert.equal(unscopedDir.agents.length, 3);
+
+  const scopedActiveDir = must(await mail.discover({
+    caller: { scope: 'team-a', sessionKey: 'a1' },
+    allowedScopes: ['team-a'],
+  }));
+  assert.equal(scopedActiveDir.agents.length, 2);
+  assert.equal(scopedActiveDir.pendingCount, 1);
+
+  const unenrolledScoped = await mail.discover({
+    caller: { scope: 'team-a', sessionKey: 'nobody' },
+    allowedScopes: ['team-a'],
+  });
+  assert.ok(isErr(unenrolledScoped));
+  assert.equal(unenrolledScoped.error.kind, AgentMailErrorKind.Unauthorized);
+
+  must(await mail.release({ caller: { scope: 'team-a', sessionKey: 'a2' } }));
+  const expiredScoped = await mail.discover({
+    caller: { scope: 'team-a', sessionKey: 'a2' },
+    allowedScopes: ['team-a'],
+  });
+  assert.ok(isErr(expiredScoped));
+  assert.equal(expiredScoped.error.kind, AgentMailErrorKind.BindingExpired);
+
+  must(await mail.release({ caller: { scope: 'team-a', sessionKey: 'a2' }, revoke: true }));
+  const revokedScoped = await mail.discover({
+    caller: { scope: 'team-a', sessionKey: 'a2' },
+    allowedScopes: ['team-a'],
+  });
+  assert.ok(isErr(revokedScoped));
+  assert.equal(revokedScoped.error.kind, AgentMailErrorKind.BindingRevoked);
 
   assert.equal(must(await mail.removeAlias({ alias: '@lead', coordinatorAuthorized: true })).removed, true);
   assert.equal(must(await mail.removeAlias({ alias: '@lead', coordinatorAuthorized: true })).removed, false);
@@ -860,20 +895,28 @@ test('retiredSentIds tombstones block replay across eviction and alias reassignm
   assert.equal(afterFork.fromAddress, forked.address);
 
   const byteStore = new MemoryDocStore();
-  const byteMail = createMail(byteStore, { maxMessages: 1, maxReceipts: 10, maxRetiredSentIds: 100, maxMailboxBytes: 1_024 });
+  const byteMail = createMail(byteStore, { maxMessages: 1, maxReceipts: 10, maxRetiredSentIds: 100, maxRetiredReceivedIds: 100, maxMailboxBytes: 1_024 });
   const ba = must(await byteMail.enroll({ caller: { scope: 'team', sessionKey: 'ba' } }));
   const bb = must(await byteMail.enroll({ caller: { scope: 'team', sessionKey: 'bb' } }));
+  const bc = must(await byteMail.enroll({ caller: { scope: 'team', sessionKey: 'bc' } }));
   let hitByteFull = false;
   let lastTombstones: string[] = [];
   for (let i = 1; i <= 50; i += 1) {
-    const res = await byteMail.send({ caller: { scope: 'team', sessionKey: 'ba' }, to: bb.address, messageId: `b${i}`, kind: 'note', body: 'x' });
+    const target = i % 2 === 1 ? bb.address : bc.address;
+    const targetKey = i % 2 === 1 ? 'bb' : 'bc';
+    const res = await byteMail.send({ caller: { scope: 'team', sessionKey: 'ba' }, to: target, messageId: `b${i}`, kind: 'note', body: 'x' });
     if (isErr(res)) {
       assert.equal(res.error.kind, AgentMailErrorKind.MailboxFull);
       hitByteFull = true;
       break;
     }
-    must(await byteMail.ack({ caller: { scope: 'team', sessionKey: 'bb' }, upToCursor: i }));
     lastTombstones = [...(byteStore.docs.get(byteMail.docNames.mailbox(ba.address))?.value as unknown as MailboxDoc).retiredSentIds];
+    const ackRes = await byteMail.ack({ caller: { scope: 'team', sessionKey: targetKey }, upToCursor: res.value.cursor });
+    if (isErr(ackRes)) {
+      assert.equal(ackRes.error.kind, AgentMailErrorKind.MailboxFull);
+      hitByteFull = true;
+      break;
+    }
   }
   assert.equal(hitByteFull, true);
   assert.ok(lastTombstones.length >= 1);
@@ -882,4 +925,146 @@ test('retiredSentIds tombstones block replay across eviction and alias reassignm
   const byteReplay = await byteMail.send({ caller: { scope: 'team', sessionKey: 'ba' }, to: bb.address, messageId: 'b1', kind: 'note', body: 'x' });
   assert.ok(isErr(byteReplay));
   assert.equal(byteReplay.error.kind, AgentMailErrorKind.ReplayRetired);
+});
+
+test('recipient retiredReceivedIds block replay after failed finalize, compaction, and alias reassignment; finalize errors and conflict_exhausted keep unfinalized pins', async () => {
+  const store = new MemoryDocStore();
+  const mail = createMail(store, { maxMessages: 1, maxReceipts: 1, maxRetiredReceivedIds: 2, maxCasRetries: 1 });
+  const a = must(await mail.enroll({ caller: { scope: 'team', sessionKey: 'a' } }));
+  const b = must(await mail.enroll({ caller: { scope: 'team', sessionKey: 'b' } }));
+  const c = must(await mail.enroll({ caller: { scope: 'team', sessionKey: 'c' } }));
+  must(await mail.setAlias({ alias: '@lead', address: b.address, coordinatorAuthorized: true }));
+
+  const origSet = store.set.bind(store);
+  let failFinalizeOnce = true;
+  store.set = async (name, value, version, options) => {
+    if (failFinalizeOnce && name === mail.docNames.mailbox(a.address)) {
+      const candidate = value as unknown as MailboxDoc;
+      if (candidate.sentReceipts.some((item) => item.messageId === 'f1' && item.cursor !== undefined)) {
+        failFinalizeOnce = false;
+        return unknown({ why: 'timeout', after: duration(5) });
+      }
+    }
+    return origSet(name, value, version, options);
+  };
+
+  const failedFinalize = await mail.send({ caller: { scope: 'team', sessionKey: 'a' }, to: '@lead', messageId: 'f1', kind: 'note', body: 'once' });
+  assert.ok(isErr(failedFinalize));
+  assert.equal(failedFinalize.error.kind, AgentMailErrorKind.BackendError);
+
+  const aAfterFail = store.docs.get(mail.docNames.mailbox(a.address))?.value as unknown as MailboxDoc;
+  const f1Pin = aAfterFail.sentReceipts.find((item) => item.messageId === 'f1');
+  assert.ok(f1Pin !== undefined && f1Pin.cursor === undefined);
+
+  must(await mail.ack({ caller: { scope: 'team', sessionKey: 'b' }, cursors: [1] }));
+  must(await mail.send({ caller: { scope: 'team', sessionKey: 'c' }, to: b.address, messageId: 'ev1', kind: 'note', body: 'evict' }));
+  must(await mail.ack({ caller: { scope: 'team', sessionKey: 'b' }, cursors: [2] }));
+
+  const bAfterCompact = store.docs.get(mail.docNames.mailbox(b.address))?.value as unknown as MailboxDoc;
+  assert.equal(bAfterCompact.retiredReceivedIds.length, 1);
+  assert.match(bAfterCompact.retiredReceivedIds[0] ?? '', /^[0-9a-f]{24}$/);
+
+  must(await mail.setAlias({ alias: '@lead', address: c.address, coordinatorAuthorized: true }));
+  const retryAfterCompact = await mail.send({ caller: { scope: 'team', sessionKey: 'a' }, to: '@lead', messageId: 'f1', kind: 'note', body: 'once' });
+  assert.ok(isErr(retryAfterCompact));
+  assert.equal(retryAfterCompact.error.kind, AgentMailErrorKind.ReplayRetired);
+  assert.equal(must(await mail.readInbox({ caller: { scope: 'team', sessionKey: 'c' } })).messages.length, 0);
+  assert.equal((store.docs.get(mail.docNames.mailbox(b.address))?.value as unknown as MailboxDoc).messages.length, 1);
+
+  const staleStore = new MemoryDocStore();
+  const staleMail = createMail(staleStore, { maxMessages: 1, maxReceipts: 1, maxRetiredReceivedIds: 2 });
+  const sa = must(await staleMail.enroll({ caller: { scope: 'team', sessionKey: 'sa' } }));
+  const sb = must(await staleMail.enroll({ caller: { scope: 'team', sessionKey: 'sb' } }));
+  const sc = must(await staleMail.enroll({ caller: { scope: 'team', sessionKey: 'sc' } }));
+  must(await staleMail.send({ caller: { scope: 'team', sessionKey: 'sc' }, to: sb.address, messageId: 'ev-0', kind: 'note', body: '0' }));
+  must(await staleMail.ack({ caller: { scope: 'team', sessionKey: 'sb' }, cursors: [1] }));
+  must(await staleMail.send({ caller: { scope: 'team', sessionKey: 'sc' }, to: sb.address, messageId: 'ev-a', kind: 'note', body: '1' }));
+  must(await staleMail.ack({ caller: { scope: 'team', sessionKey: 'sb' }, upToCursor: 10 }));
+  must(await staleMail.send({ caller: { scope: 'team', sessionKey: 'sc' }, to: sb.address, messageId: 'ev-b', kind: 'note', body: '2' }));
+  must(await staleMail.ack({ caller: { scope: 'team', sessionKey: 'sb' }, upToCursor: 10 }));
+  const sbBeforeFull = [...(staleStore.docs.get(staleMail.docNames.mailbox(sb.address))?.value as unknown as MailboxDoc).retiredReceivedIds];
+  assert.equal(sbBeforeFull.length, 2);
+  const sbFull = await staleMail.send({ caller: { scope: 'team', sessionKey: 'sa' }, to: sb.address, messageId: 'ev-d', kind: 'note', body: '4' });
+  assert.ok(isErr(sbFull));
+  assert.equal(sbFull.error.kind, AgentMailErrorKind.MailboxFull);
+  assert.deepEqual((staleStore.docs.get(staleMail.docNames.mailbox(sb.address))?.value as unknown as MailboxDoc).retiredReceivedIds, sbBeforeFull);
+
+  const conflictStore = new MemoryDocStore();
+  const conflictMail = createMail(conflictStore, { maxCasRetries: 1 });
+  const ca = must(await conflictMail.enroll({ caller: { scope: 'team', sessionKey: 'ca' } }));
+  const cb = must(await conflictMail.enroll({ caller: { scope: 'team', sessionKey: 'cb' } }));
+  const cc = must(await conflictMail.enroll({ caller: { scope: 'team', sessionKey: 'cc' } }));
+  must(await conflictMail.setAlias({ alias: '@target', address: cb.address, coordinatorAuthorized: true }));
+  conflictStore.failNextConflicts.set(conflictMail.docNames.mailbox(cb.address), 5);
+  const exhausted = await conflictMail.send({ caller: { scope: 'team', sessionKey: 'ca' }, to: '@target', messageId: 'pin-keep', kind: 'note', body: 'stay' });
+  assert.ok(isErr(exhausted));
+  assert.equal(exhausted.error.kind, AgentMailErrorKind.ConflictExhausted);
+  const caAfterConflict = conflictStore.docs.get(conflictMail.docNames.mailbox(ca.address))?.value as unknown as MailboxDoc;
+  assert.equal(caAfterConflict.sentReceipts.some((item) => item.messageId === 'pin-keep' && item.cursor === undefined && item.toAddress === cb.address), true);
+  conflictStore.failNextConflicts.delete(conflictMail.docNames.mailbox(cb.address));
+  must(await conflictMail.setAlias({ alias: '@target', address: cc.address, coordinatorAuthorized: true }));
+  const deliveredPinned = must(await conflictMail.send({ caller: { scope: 'team', sessionKey: 'ca' }, to: '@target', messageId: 'pin-keep', kind: 'note', body: 'stay' }));
+  assert.equal(deliveredPinned.toAddress, cb.address);
+  assert.equal(must(await conflictMail.readInbox({ caller: { scope: 'team', sessionKey: 'cc' } })).messages.length, 0);
+
+  const raceStore = new MemoryDocStore();
+  const raceMail = createMail(raceStore, { maxMessages: 1, maxReceipts: 1, maxRetiredReceivedIds: 4, maxCasRetries: 2 });
+  const ra = must(await raceMail.enroll({ caller: { scope: 'team', sessionKey: 'ra' } }));
+  const rb = must(await raceMail.enroll({ caller: { scope: 'team', sessionKey: 'rb' } }));
+  const origRaceSet = raceStore.set.bind(raceStore);
+  let injectedCasTombstone = false;
+  raceStore.set = async (name, value, version, options) => {
+    if (!injectedCasTombstone && name === raceMail.docNames.mailbox(rb.address)) {
+      injectedCasTombstone = true;
+      const digest = computeRetiredReceivedId(raceMail.workspace, ra.address, rb.address, 'stale-cas');
+      raceStore.docs.set(name, {
+        version: version + 1,
+        value: {
+          schemaVersion: AGENT_MAIL_SCHEMA_VERSION,
+          address: rb.address,
+          nextCursor: 2,
+          oldestRetainedCursor: 2,
+          droppedAckedCount: 1,
+          messages: [],
+          receipts: [],
+          sentReceipts: [],
+          retiredSentIds: [],
+          retiredReceivedIds: [digest],
+        } as unknown as HcJsonValue,
+      });
+      return { kind: 'conflict', detail: 'conflict: concurrent compaction' };
+    }
+    return origRaceSet(name, value, version, options);
+  };
+  const casBlocked = await raceMail.send({ caller: { scope: 'team', sessionKey: 'ra' }, to: rb.address, messageId: 'stale-cas', kind: 'note', body: 'x' });
+  assert.ok(isErr(casBlocked));
+  assert.equal(casBlocked.error.kind, AgentMailErrorKind.ReplayRetired);
+  assert.equal((raceStore.docs.get(raceMail.docNames.mailbox(rb.address))?.value as unknown as MailboxDoc).messages.length, 0);
+
+  const finalizeByteStore = new MemoryDocStore();
+  const finalizeByteMail = createMail(finalizeByteStore, { maxMessages: 1, maxReceipts: 1, maxRetiredSentIds: 1, maxRetiredReceivedIds: 4, maxMailboxBytes: 1_024 });
+  const fa = must(await finalizeByteMail.enroll({ caller: { scope: 'team', sessionKey: 'fa' } }));
+  const fb = must(await finalizeByteMail.enroll({ caller: { scope: 'team', sessionKey: 'fb' } }));
+  const origFinalizeSet = finalizeByteStore.set.bind(finalizeByteStore);
+  let failOnceFinalize = true;
+  finalizeByteStore.set = async (name, value, version, options) => {
+    if (failOnceFinalize && name === finalizeByteMail.docNames.mailbox(fa.address)) {
+      const m = value as unknown as MailboxDoc;
+      if (m.sentReceipts.some((item) => item.messageId === 'fb1' && item.cursor !== undefined)) {
+        failOnceFinalize = false;
+        return unknown({ why: 'failed', code: -32000, reason: 'io', detail: 'disk full' });
+      }
+    }
+    return origFinalizeSet(name, value, version, options);
+  };
+  const ioFail = await finalizeByteMail.send({ caller: { scope: 'team', sessionKey: 'fa' }, to: fb.address, messageId: 'fb1', kind: 'note', body: 'hello' });
+  assert.ok(isErr(ioFail));
+  assert.equal(ioFail.error.kind, AgentMailErrorKind.BackendError);
+  const faPin = (finalizeByteStore.docs.get(finalizeByteMail.docNames.mailbox(fa.address))?.value as unknown as MailboxDoc).sentReceipts[0];
+  assert.ok(faPin !== undefined && faPin.cursor === undefined);
+  const fbMsgs = (finalizeByteStore.docs.get(finalizeByteMail.docNames.mailbox(fb.address))?.value as unknown as MailboxDoc).messages;
+  assert.equal(fbMsgs.length, 1);
+  const fbRetry = must(await finalizeByteMail.send({ caller: { scope: 'team', sessionKey: 'fa' }, to: fb.address, messageId: 'fb1', kind: 'note', body: 'hello' }));
+  assert.equal(fbRetry.duplicate, true);
+  assert.equal(fbRetry.cursor, 1);
 });

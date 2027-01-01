@@ -138,6 +138,7 @@ export interface MailboxDoc {
   readonly receipts: readonly ReceiptRecord[];
   readonly sentReceipts: readonly SentReceiptRecord[];
   readonly retiredSentIds: readonly string[];
+  readonly retiredReceivedIds: readonly string[];
 }
 
 export interface CoreAgentMailOptions {
@@ -153,6 +154,7 @@ export interface CoreAgentMailOptions {
   readonly maxMessages?: number;
   readonly maxReceipts?: number;
   readonly maxRetiredSentIds?: number;
+  readonly maxRetiredReceivedIds?: number;
   readonly maxMailboxBytes?: number;
   readonly maxDirectoryBytes?: number;
   readonly maxBindingsBytes?: number;
@@ -346,6 +348,7 @@ export interface ResolvedAgentMailConfig {
   readonly maxMessages: number;
   readonly maxReceipts: number;
   readonly maxRetiredSentIds: number;
+  readonly maxRetiredReceivedIds: number;
   readonly maxMailboxBytes: number;
   readonly maxDirectoryBytes: number;
   readonly maxBindingsBytes: number;

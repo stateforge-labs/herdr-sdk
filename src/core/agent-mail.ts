@@ -18,6 +18,7 @@ import {
   AGENT_MAIL_MAX_MESSAGE_ID_BYTES,
   AGENT_MAIL_MAX_MESSAGES,
   AGENT_MAIL_MAX_RECEIPTS,
+  AGENT_MAIL_MAX_RETIRED_RECEIVED_IDS,
   AGENT_MAIL_MAX_RETIRED_SENT_IDS,
   AGENT_MAIL_MAX_TTL_MS,
   AgentMailDomain,
@@ -80,6 +81,7 @@ import {
   assertDocByteOption,
   assertNonNegOption,
   assertPositiveOption,
+  computeRetiredReceivedId,
   computeRetiredSentId,
   hashWithDomain,
   isValidBoundedText,
@@ -121,7 +123,6 @@ const DEFINITIVE_PRE_WRITE_FAILURE_KINDS: ReadonlySet<AgentMailErrorKind> = new 
   AgentMailErrorKind.BodyTooLarge,
   AgentMailErrorKind.IncompatibleSchema,
   AgentMailErrorKind.CorruptState,
-  AgentMailErrorKind.ConflictExhausted,
   AgentMailErrorKind.BindingRevoked,
 ]);
 
@@ -261,6 +262,7 @@ export class CoreAgentMail {
         maxMessages: assertPositiveOption(options.maxMessages ?? AGENT_MAIL_MAX_MESSAGES, AgentMailField.Messages),
         maxReceipts: assertPositiveOption(options.maxReceipts ?? AGENT_MAIL_MAX_RECEIPTS, AgentMailField.Receipts),
         maxRetiredSentIds: assertPositiveOption(options.maxRetiredSentIds ?? AGENT_MAIL_MAX_RETIRED_SENT_IDS, AgentMailField.RetiredSentIds),
+        maxRetiredReceivedIds: assertPositiveOption(options.maxRetiredReceivedIds ?? AGENT_MAIL_MAX_RETIRED_RECEIVED_IDS, AgentMailField.RetiredReceivedIds),
         maxMailboxBytes: assertDocByteOption(options.maxMailboxBytes ?? AGENT_MAIL_MAX_MAILBOX_BYTES, AgentMailField.Messages),
         maxDirectoryBytes: assertDocByteOption(options.maxDirectoryBytes ?? AGENT_MAIL_MAX_DIRECTORY_BYTES, AgentMailField.Agents),
         maxBindingsBytes: assertDocByteOption(options.maxBindingsBytes ?? AGENT_MAIL_MAX_BINDINGS_BYTES, AgentMailField.ByAddress),
@@ -409,8 +411,11 @@ export class CoreAgentMail {
 
   async discover(input: DiscoverInput = {}): Promise<Result<DiscoverResult, AgentMailError>> {
     const now = this.nowFn();
-    if (input.checkReceipt !== undefined && input.caller === undefined) {
-      return err(makeAgentMailError(AgentMailErrorKind.BindingRequired, AgentMailText.CheckReceiptAuthRequired));
+    if ((input.checkReceipt !== undefined || input.allowedScopes !== undefined) && input.caller === undefined) {
+      return err(makeAgentMailError(
+        AgentMailErrorKind.BindingRequired,
+        input.checkReceipt !== undefined ? AgentMailText.CheckReceiptAuthRequired : AgentMailText.ScopeQueryAuthRequired,
+      ));
     }
     const directory = await this.readDirectoryDoc();
     if (isErr(directory)) {
@@ -701,7 +706,10 @@ export class CoreAgentMail {
           return err(makeAgentMailError(AgentMailErrorKind.IdempotencyConflict, AgentMailText.IdempotencyConflict(input.messageId)));
         }
         if (pinned.cursor === undefined) {
-          await this.finalizeSentReceipt(sender.value.address, input.messageId, existingReceipt.cursor, existingReceipt.storedAtMs);
+          const finalized = await this.finalizeSentReceipt(sender.value.address, input.messageId, existingReceipt.cursor, existingReceipt.storedAtMs);
+          if (isErr(finalized)) {
+            return finalized;
+          }
         }
         const replyMarked = input.replyTo === undefined
           ? false
@@ -730,6 +738,10 @@ export class CoreAgentMail {
           replyMarked: false,
         });
       }
+      const receivedTombstone = this.retiredReceivedIdFor(sender.value.address, pinned.toAddress, input.messageId);
+      if (recipientMailbox.value.doc.retiredReceivedIds.includes(receivedTombstone)) {
+        return err(makeAgentMailError(AgentMailErrorKind.ReplayRetired, AgentMailText.ReplayRetired(input.messageId)));
+      }
       const dirForCheck = directoryDoc !== null ? ok(directoryDoc) : await this.readDirectoryOrNull();
       if (isErr(dirForCheck)) {
         return dirForCheck;
@@ -748,7 +760,10 @@ export class CoreAgentMail {
       return stored;
     }
     if (!stored.value.duplicate || pinned.cursor === undefined) {
-      await this.finalizeSentReceipt(sender.value.address, input.messageId, stored.value.receipt.cursor, stored.value.receipt.storedAtMs);
+      const finalized = await this.finalizeSentReceipt(sender.value.address, input.messageId, stored.value.receipt.cursor, stored.value.receipt.storedAtMs);
+      if (isErr(finalized)) {
+        return finalized;
+      }
     }
     const replyMarked = input.replyTo === undefined
       ? false
@@ -927,6 +942,10 @@ export class CoreAgentMail {
     return computeRetiredSentId(this.workspace, senderAddress, messageId, this.hashSecret);
   }
 
+  private retiredReceivedIdFor(senderAddress: string, recipientAddress: string, messageId: string): string {
+    return computeRetiredReceivedId(this.workspace, senderAddress, recipientAddress, messageId, this.hashSecret);
+  }
+
   private applyAck(
     doc: MailboxDoc,
     address: string,
@@ -1095,17 +1114,19 @@ export class CoreAgentMail {
         if (doc.retiredSentIds.includes(retiredId)) {
           return err(makeAgentMailError(AgentMailErrorKind.ReplayRetired, AgentMailText.ReplayRetired(input.messageId)));
         }
-        const compacted = compactMailbox(
-          doc,
-          doc.nextCursor,
-          [...doc.messages],
-          [...doc.receipts],
-          [...doc.sentReceipts, newRecord],
-          [...doc.retiredSentIds],
-          doc.droppedAckedCount,
-          this.runtime.config,
-          (id) => this.retiredIdFor(sender.address, id),
-        );
+        const compacted = compactMailbox({
+          mailbox: doc,
+          nextCursor: doc.nextCursor,
+          messages: [...doc.messages],
+          receipts: [...doc.receipts],
+          sentReceipts: [...doc.sentReceipts, newRecord],
+          retiredSentIds: [...doc.retiredSentIds],
+          retiredReceivedIds: [...doc.retiredReceivedIds],
+          droppedAckedCount: doc.droppedAckedCount,
+          config: this.runtime.config,
+          retireSentId: (id) => this.retiredIdFor(sender.address, id),
+          retireReceivedId: (fromAddress, id) => this.retiredReceivedIdFor(fromAddress, sender.address, id),
+        });
         if (isErr(compacted)) {
           return compacted;
         }
@@ -1130,17 +1151,19 @@ export class CoreAgentMail {
           return ok({ doc, result: false, skipWrite: true });
         }
         const nextSent = [...doc.sentReceipts.slice(0, idx), ...doc.sentReceipts.slice(idx + 1)];
-        const compacted = compactMailbox(
-          doc,
-          doc.nextCursor,
-          [...doc.messages],
-          [...doc.receipts],
-          nextSent,
-          [...doc.retiredSentIds],
-          doc.droppedAckedCount,
-          this.runtime.config,
-          (id) => this.retiredIdFor(senderAddress, id),
-        );
+        const compacted = compactMailbox({
+          mailbox: doc,
+          nextCursor: doc.nextCursor,
+          messages: [...doc.messages],
+          receipts: [...doc.receipts],
+          sentReceipts: nextSent,
+          retiredSentIds: [...doc.retiredSentIds],
+          retiredReceivedIds: [...doc.retiredReceivedIds],
+          droppedAckedCount: doc.droppedAckedCount,
+          config: this.runtime.config,
+          retireSentId: (id) => this.retiredIdFor(senderAddress, id),
+          retireReceivedId: (fromAddress, id) => this.retiredReceivedIdFor(fromAddress, senderAddress, id),
+        });
         if (isErr(compacted)) {
           return ok({ doc, result: false, skipWrite: true });
         }
@@ -1150,8 +1173,8 @@ export class CoreAgentMail {
     );
   }
 
-  private async finalizeSentReceipt(senderAddress: string, messageId: string, cursor: number, storedAtMs: number): Promise<void> {
-    await casUpdateDoc(
+  private finalizeSentReceipt(senderAddress: string, messageId: string, cursor: number, storedAtMs: number): Promise<Result<boolean, AgentMailError>> {
+    return casUpdateDoc(
       this.runtime,
       this.docNames.mailbox(senderAddress),
       (raw) => parseMailboxDoc(raw, senderAddress),
@@ -1166,19 +1189,21 @@ export class CoreAgentMail {
         }
         const nextSent = [...doc.sentReceipts];
         nextSent[idx] = { ...current, cursor, storedAtMs };
-        const compacted = compactMailbox(
-          doc,
-          doc.nextCursor,
-          [...doc.messages],
-          [...doc.receipts],
-          nextSent,
-          [...doc.retiredSentIds],
-          doc.droppedAckedCount,
-          this.runtime.config,
-          (id) => this.retiredIdFor(senderAddress, id),
-        );
+        const compacted = compactMailbox({
+          mailbox: doc,
+          nextCursor: doc.nextCursor,
+          messages: [...doc.messages],
+          receipts: [...doc.receipts],
+          sentReceipts: nextSent,
+          retiredSentIds: [...doc.retiredSentIds],
+          retiredReceivedIds: [...doc.retiredReceivedIds],
+          droppedAckedCount: doc.droppedAckedCount,
+          config: this.runtime.config,
+          retireSentId: (id) => this.retiredIdFor(senderAddress, id),
+          retireReceivedId: (fromAddress, id) => this.retiredReceivedIdFor(fromAddress, senderAddress, id),
+        });
         if (isErr(compacted)) {
-          return ok({ doc, result: false, skipWrite: true });
+          return compacted;
         }
         return ok({ doc: compacted.value.doc, json: compacted.value.json, result: true });
       },
@@ -1192,6 +1217,7 @@ export class CoreAgentMail {
     input: SendInput,
     now: number,
   ): Promise<Result<{ readonly receipt: ReceiptRecord; readonly matchingMessage: MailRecord | undefined; readonly duplicate: boolean }, AgentMailError>> {
+    const receivedTombstone = this.retiredReceivedIdFor(sender.address, pinned.toAddress, input.messageId);
     return casUpdateDoc<MailboxDoc, { readonly receipt: ReceiptRecord; readonly matchingMessage: MailRecord | undefined; readonly duplicate: boolean }>(
       this.runtime,
       this.docNames.mailbox(pinned.toAddress),
@@ -1206,6 +1232,9 @@ export class CoreAgentMail {
           }
           const matchingMessage = doc.messages.find((msg) => msg.cursor === existing.cursor);
           return ok({ doc, result: { receipt: existing, matchingMessage, duplicate: true }, skipWrite: true });
+        }
+        if (doc.retiredReceivedIds.includes(receivedTombstone)) {
+          return err(makeAgentMailError(AgentMailErrorKind.ReplayRetired, AgentMailText.ReplayRetired(input.messageId)));
         }
         const cursor = doc.nextCursor;
         const mailRecord: MailRecord = {
@@ -1233,17 +1262,19 @@ export class CoreAgentMail {
           state: MailState.Stored,
           storedAtMs: now,
         };
-        const compacted = compactMailbox(
-          doc,
-          cursor + 1,
-          [...doc.messages, mailRecord],
-          [...doc.receipts, receipt],
-          [...doc.sentReceipts],
-          [...doc.retiredSentIds],
-          doc.droppedAckedCount,
-          this.runtime.config,
-          (id) => this.retiredIdFor(pinned.toAddress, id),
-        );
+        const compacted = compactMailbox({
+          mailbox: doc,
+          nextCursor: cursor + 1,
+          messages: [...doc.messages, mailRecord],
+          receipts: [...doc.receipts, receipt],
+          sentReceipts: [...doc.sentReceipts],
+          retiredSentIds: [...doc.retiredSentIds],
+          retiredReceivedIds: [...doc.retiredReceivedIds],
+          droppedAckedCount: doc.droppedAckedCount,
+          config: this.runtime.config,
+          retireSentId: (id) => this.retiredIdFor(pinned.toAddress, id),
+          retireReceivedId: (fromAddress, id) => this.retiredReceivedIdFor(fromAddress, pinned.toAddress, id),
+        });
         if (isErr(compacted)) {
           return compacted;
         }
@@ -1292,17 +1323,19 @@ export class CoreAgentMail {
         if (currentReceipt !== undefined) {
           nextReceipts[receiptIdx] = promoteReceiptState(currentReceipt, MailState.Answered, now, now);
         }
-        const compacted = compactMailbox(
-          doc,
-          doc.nextCursor,
-          nextMessages,
-          nextReceipts,
-          [...doc.sentReceipts],
-          [...doc.retiredSentIds],
-          doc.droppedAckedCount,
-          this.runtime.config,
-          (id) => this.retiredIdFor(senderAddress, id),
-        );
+        const compacted = compactMailbox({
+          mailbox: doc,
+          nextCursor: doc.nextCursor,
+          messages: nextMessages,
+          receipts: nextReceipts,
+          sentReceipts: [...doc.sentReceipts],
+          retiredSentIds: [...doc.retiredSentIds],
+          retiredReceivedIds: [...doc.retiredReceivedIds],
+          droppedAckedCount: doc.droppedAckedCount,
+          config: this.runtime.config,
+          retireSentId: (id) => this.retiredIdFor(senderAddress, id),
+          retireReceivedId: (fromAddress, id) => this.retiredReceivedIdFor(fromAddress, senderAddress, id),
+        });
         if (isErr(compacted)) {
           return ok({ doc, result: false, skipWrite: true });
         }

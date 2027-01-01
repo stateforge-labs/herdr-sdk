@@ -73,19 +73,30 @@ export function serializeBounded(value: unknown, maxBytes: number, kind: AgentMa
   return ok(JSON.parse(encoded) as HcJsonValue);
 }
 
+export interface CompactMailboxInput {
+  readonly mailbox: MailboxDoc;
+  readonly nextCursor: number;
+  readonly messages: MailRecord[];
+  readonly receipts: ReceiptRecord[];
+  readonly sentReceipts: SentReceiptRecord[];
+  readonly retiredSentIds: string[];
+  readonly retiredReceivedIds: string[];
+  readonly droppedAckedCount: number;
+  readonly config: ResolvedAgentMailConfig;
+  readonly retireSentId: (messageId: string) => string;
+  readonly retireReceivedId: (fromAddress: string, messageId: string) => string;
+}
+
 export function compactMailbox(
-  mailbox: MailboxDoc,
-  nextCursor: number,
-  messages: MailRecord[],
-  receipts: ReceiptRecord[],
-  sentReceipts: SentReceiptRecord[],
-  retiredSentIds: string[],
-  droppedAckedCount: number,
-  config: ResolvedAgentMailConfig,
-  retireMessageId: (messageId: string) => string,
+  input: CompactMailboxInput,
 ): Result<{ readonly doc: MailboxDoc; readonly json: HcJsonValue }, AgentMailError> {
-  let dropped = droppedAckedCount;
-  const retiredSet = new Set(retiredSentIds);
+  const { mailbox, nextCursor, messages, receipts, sentReceipts, retiredSentIds, retiredReceivedIds, config, retireSentId, retireReceivedId } = input;
+  let dropped = input.droppedAckedCount;
+  const retiredSentSet = new Set(retiredSentIds);
+  const retiredReceivedSet = new Set(retiredReceivedIds);
+  const withinTombstoneLimits = (): boolean =>
+    retiredSentIds.length <= config.maxRetiredSentIds &&
+    retiredReceivedIds.length <= config.maxRetiredReceivedIds;
   const evictOneMessage = (): boolean => {
     const idx = messages.findIndex((msg) => msg.state !== MailState.Stored);
     if (idx < 0) {
@@ -106,7 +117,14 @@ export function compactMailbox(
     if (idx < 0) {
       return false;
     }
-    receipts.splice(idx, 1);
+    const [evicted] = receipts.splice(idx, 1);
+    if (evicted !== undefined) {
+      const digest = retireReceivedId(evicted.fromAddress, evicted.messageId);
+      if (!retiredReceivedSet.has(digest)) {
+        retiredReceivedSet.add(digest);
+        retiredReceivedIds.push(digest);
+      }
+    }
     return true;
   };
   const evictOneSentReceipt = (): boolean => {
@@ -116,9 +134,9 @@ export function compactMailbox(
     }
     const [evicted] = sentReceipts.splice(idx, 1);
     if (evicted !== undefined) {
-      const digest = retireMessageId(evicted.messageId);
-      if (!retiredSet.has(digest)) {
-        retiredSet.add(digest);
+      const digest = retireSentId(evicted.messageId);
+      if (!retiredSentSet.has(digest)) {
+        retiredSentSet.add(digest);
         retiredSentIds.push(digest);
       }
     }
@@ -130,19 +148,16 @@ export function compactMailbox(
     }
   }
   while (receipts.length > config.maxReceipts) {
-    if (!evictOneReceipt()) {
+    if (!evictOneReceipt() || !withinTombstoneLimits()) {
       return err(makeAgentMailError(AgentMailErrorKind.MailboxFull, AgentMailText.MailboxFull));
     }
   }
   while (sentReceipts.length > config.maxReceipts) {
-    if (!evictOneSentReceipt()) {
-      return err(makeAgentMailError(AgentMailErrorKind.MailboxFull, AgentMailText.MailboxFull));
-    }
-    if (retiredSentIds.length > config.maxRetiredSentIds) {
+    if (!evictOneSentReceipt() || !withinTombstoneLimits()) {
       return err(makeAgentMailError(AgentMailErrorKind.MailboxFull, AgentMailText.MailboxFull));
     }
   }
-  if (retiredSentIds.length > config.maxRetiredSentIds) {
+  if (!withinTombstoneLimits()) {
     return err(makeAgentMailError(AgentMailErrorKind.MailboxFull, AgentMailText.MailboxFull));
   }
   const buildCandidate = (): MailboxDoc => {
@@ -158,6 +173,7 @@ export function compactMailbox(
       receipts,
       sentReceipts,
       retiredSentIds,
+      retiredReceivedIds,
     };
   };
   let candidate = buildCandidate();
@@ -166,7 +182,7 @@ export function compactMailbox(
     if (!evictOneMessage() && !evictOneReceipt() && !evictOneSentReceipt()) {
       return err(makeAgentMailError(AgentMailErrorKind.MailboxFull, AgentMailText.MailboxFull));
     }
-    if (retiredSentIds.length > config.maxRetiredSentIds) {
+    if (!withinTombstoneLimits()) {
       return err(makeAgentMailError(AgentMailErrorKind.MailboxFull, AgentMailText.MailboxFull));
     }
     candidate = buildCandidate();

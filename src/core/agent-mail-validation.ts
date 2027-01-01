@@ -89,6 +89,10 @@ export function computeRetiredSentId(workspace: string, senderAddress: string, m
   return hashWithDomain(AgentMailDomain.RetiredSent, [workspace, senderAddress, messageId], secret).slice(0, AGENT_MAIL_RETIRED_ID_HEX_LEN);
 }
 
+export function computeRetiredReceivedId(workspace: string, senderAddress: string, recipientAddress: string, messageId: string, secret?: string): string {
+  return hashWithDomain(AgentMailDomain.RetiredReceived, [workspace, senderAddress, recipientAddress, messageId], secret).slice(0, AGENT_MAIL_RETIRED_ID_HEX_LEN);
+}
+
 export function safeEqualHex(expectedHex: string, actualHex: string): boolean {
   if (!AgentMailPattern.HexDigest.test(expectedHex) || !AgentMailPattern.HexDigest.test(actualHex)) {
     return false;
@@ -287,6 +291,7 @@ export function emptyMailbox(address: string): MailboxDoc {
     receipts: [],
     sentReceipts: [],
     retiredSentIds: [],
+    retiredReceivedIds: [],
   };
 }
 
@@ -633,6 +638,7 @@ export function parseMailboxDoc(raw: unknown, expectedAddress: string): Result<M
   const rawReceipts = doc[AgentMailField.Receipts];
   const rawSentReceipts = doc[AgentMailField.SentReceipts] ?? [];
   const rawRetiredSentIds = doc[AgentMailField.RetiredSentIds] ?? [];
+  const rawRetiredReceivedIds = doc[AgentMailField.RetiredReceivedIds] ?? [];
   if (
     !isSafePosInt(nextCursor) ||
     !isSafePosInt(oldestRetainedCursor) ||
@@ -640,7 +646,8 @@ export function parseMailboxDoc(raw: unknown, expectedAddress: string): Result<M
     !Array.isArray(rawMessages) ||
     !Array.isArray(rawReceipts) ||
     !Array.isArray(rawSentReceipts) ||
-    !Array.isArray(rawRetiredSentIds)
+    !Array.isArray(rawRetiredSentIds) ||
+    !Array.isArray(rawRetiredReceivedIds)
   ) {
     return err(makeAgentMailError(AgentMailErrorKind.CorruptState, AgentMailText.CorruptDoc(AgentMailField.Messages)));
   }
@@ -675,6 +682,13 @@ export function parseMailboxDoc(raw: unknown, expectedAddress: string): Result<M
     }
     retiredSentIds.push(item);
   }
+  const retiredReceivedIds: string[] = [];
+  for (const item of rawRetiredReceivedIds) {
+    if (!isString(item) || !AgentMailPattern.RetiredSentId.test(item)) {
+      return err(makeAgentMailError(AgentMailErrorKind.CorruptState, AgentMailText.CorruptDoc(AgentMailField.RetiredReceivedIds)));
+    }
+    retiredReceivedIds.push(item);
+  }
   return ok({
     schemaVersion: AGENT_MAIL_SCHEMA_VERSION,
     address: expectedAddress,
@@ -685,5 +699,6 @@ export function parseMailboxDoc(raw: unknown, expectedAddress: string): Result<M
     receipts,
     sentReceipts,
     retiredSentIds,
+    retiredReceivedIds,
   });
 }

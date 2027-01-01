@@ -17,6 +17,7 @@ export const AGENT_MAIL_MAX_BODY_BYTES = 16_384;
 export const AGENT_MAIL_MAX_MESSAGES = 200;
 export const AGENT_MAIL_MAX_RECEIPTS = 500;
 export const AGENT_MAIL_MAX_RETIRED_SENT_IDS = 4_096;
+export const AGENT_MAIL_MAX_RETIRED_RECEIVED_IDS = 4_096;
 export const AGENT_MAIL_MAX_MAILBOX_BYTES = 524_288;
 export const AGENT_MAIL_MAX_DIRECTORY_BYTES = 524_288;
 export const AGENT_MAIL_MAX_BINDINGS_BYTES = 524_288;
@@ -48,6 +49,7 @@ export const AgentMailDomain = {
   Handle: 'herdr.agent.v1.handle',
   Payload: 'herdr.agent.v1.payload',
   RetiredSent: 'herdr.agent.v1.retired-sent',
+  RetiredReceived: 'herdr.agent.v1.retired-received',
 } as const;
 
 export const AgentMailPattern = {
@@ -140,6 +142,7 @@ export const AgentMailField = {
   Receipts: 'receipts',
   SentReceipts: 'sentReceipts',
   RetiredSentIds: 'retiredSentIds',
+  RetiredReceivedIds: 'retiredReceivedIds',
   Cursor: 'cursor',
   MessageId: 'messageId',
   FromAddress: 'fromAddress',
@@ -190,6 +193,7 @@ export const AgentMailText = {
   BindingRequired: 'a verifiable caller binding (sessionKey or bindingHandle) is required',
   ForkBindingRequired: 'fork requires a verifiable sessionKey or bindingHandle',
   CheckReceiptAuthRequired: 'checkReceipt requires a verified active caller binding',
+  ScopeQueryAuthRequired: 'allowedScopes filtering requires a verified active caller binding',
   Unauthorized: 'caller binding is not authorized for this address or scope',
   BindingExpired: 'caller binding has expired; enroll to resume',
   BindingRevoked: 'caller binding has been revoked',
@@ -203,7 +207,7 @@ export const AgentMailText = {
   BodyTooLarge: (maxBytes: number): string => `message body exceeds ${maxBytes} UTF-8 bytes`,
   IdempotencyConflict: (messageId: string): string => `messageId already stored with a different payload or recipient: ${messageId}`,
   ReplayRetired: (messageId: string): string => `messageId "${messageId}" has already been retired from replay history and will not be redelivered; use enroll({ fork: true }) to rotate if replay capacity fills`,
-  MailboxFull: 'mailbox has reached its bounded capacity with unacknowledged messages, unfinalized pins, or replay tombstones',
+  MailboxFull: 'mailbox has reached its bounded capacity with unacknowledged messages, unfinalized pins, or replay tombstones (retiredSentIds/retiredReceivedIds)',
   DirectoryFull: 'directory document exceeds its bounded byte limit',
   BindingsFull: 'bindings document exceeds its bounded byte limit',
   ConflictExhausted: (retries: number): string => `compare-and-set failed after ${retries} retries`,
